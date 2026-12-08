@@ -11,9 +11,9 @@ export function QwinBotLogo({
   size = "md",
 }: QwinBotLogoProps) {
   const heightClass = {
-    sm: "h-7",
-    md: "h-9",
-    lg: "h-12",
+    sm: "h-9",
+    md: "h-11",
+    lg: "h-14",
   }[size];
 
   return (
