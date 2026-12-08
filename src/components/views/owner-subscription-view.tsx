@@ -9,6 +9,7 @@ import {
   CreditCard,
   Lock,
   Sparkles,
+  Upload,
   X,
 } from "lucide-react";
 import {
@@ -20,12 +21,14 @@ import {
   CardHeader,
   CardTitle,
   Input,
+  Select,
 } from "@/components/ui/primitives";
 import type { PgClient } from "@/lib/admin-mock-data";
 import type { SubscriptionPlan, SubscriptionRequest } from "@/lib/db";
 
 interface OwnerSubscriptionViewProps {
   pg?: PgClient;
+  ownerPgs?: PgClient[];
   plans: SubscriptionPlan[];
   requests: SubscriptionRequest[];
   onRequestPlan: (payload: {
@@ -33,6 +36,8 @@ interface OwnerSubscriptionViewProps {
     planId: string;
     pgCount: number;
     utrOrNote: string;
+    screenshotDataUrl: string;
+    screenshotFileName: string;
   }) => Promise<void>;
 }
 
@@ -72,14 +77,26 @@ function getExpiryInfo(pg?: PgClient) {
 
 export function OwnerSubscriptionView({
   pg,
+  ownerPgs,
   plans,
   requests,
   onRequestPlan,
 }: OwnerSubscriptionViewProps) {
-  const [selectedPlan, setSelectedPlan] =
-    React.useState<SubscriptionPlan | null>(null);
+  const pgList = React.useMemo(
+    () => (ownerPgs && ownerPgs.length > 0 ? ownerPgs : pg ? [pg] : []),
+    [ownerPgs, pg]
+  );
+
+  const [showModal, setShowModal] = React.useState(false);
+  const [selectedPgId, setSelectedPgId] = React.useState(pg?.id || "");
+  const [selectedPlanId, setSelectedPlanId] = React.useState(
+    plans[0]?.id || "starter"
+  );
   const [pgCount, setPgCount] = React.useState(2);
   const [utrOrNote, setUtrOrNote] = React.useState("");
+  const [screenshotDataUrl, setScreenshotDataUrl] = React.useState("");
+  const [screenshotFileName, setScreenshotFileName] = React.useState("");
+  const [formError, setFormError] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
 
   const myRequests = React.useMemo(
@@ -94,25 +111,54 @@ export function OwnerSubscriptionView({
   const hasActivePaidPlan = Boolean(pg && pg.status === "active" && !isExpired);
   const isButtonsDisabled = Boolean(hasActivePaidPlan || pendingReq || !pg);
 
+  const selectedPlan =
+    plans.find((p) => p.id === selectedPlanId) || plans[0] || null;
+
   const openBuyModal = (plan: SubscriptionPlan) => {
     if (isButtonsDisabled) return;
-    setSelectedPlan(plan);
-    setPgCount(plan.id === "multi-pg" ? 2 : 1);
+    setSelectedPgId(pg?.id || pgList[0]?.id || "");
+    setSelectedPlanId(plan.id);
+    setPgCount(plan.id === "multi-pg" ? Math.max(2, pgList.length) : 1);
     setUtrOrNote("");
+    setScreenshotDataUrl("");
+    setScreenshotFileName("");
+    setFormError("");
+    setShowModal(true);
+  };
+
+  const handleScreenshotChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setFormError("");
+    setScreenshotFileName(file.name);
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        setScreenshotDataUrl(reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
   };
 
   const handleConfirmPurchase = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!pg || !selectedPlan) return;
+    if (!selectedPgId || !selectedPlan) return;
+    if (!screenshotDataUrl) {
+      setFormError("Please upload your payment screenshot before submitting.");
+      return;
+    }
     setSubmitting(true);
+    setFormError("");
     try {
       await onRequestPlan({
-        pgId: pg.id,
+        pgId: selectedPgId,
         planId: selectedPlan.id,
         pgCount: selectedPlan.id === "multi-pg" ? Math.max(2, pgCount) : 1,
         utrOrNote: utrOrNote.trim(),
+        screenshotDataUrl,
+        screenshotFileName,
       });
-      setSelectedPlan(null);
+      setShowModal(false);
     } finally {
       setSubmitting(false);
     }
@@ -134,7 +180,8 @@ export function OwnerSubscriptionView({
             Subscription &amp; Plans
           </h1>
           <p className="mt-1.5 text-[14px] text-muted-foreground sm:text-[15px]">
-            View your current plan validity or upgrade manually with admin approval.
+            View your current plan validity or purchase a plan with payment
+            screenshot verification.
           </p>
         </div>
 
@@ -174,7 +221,7 @@ export function OwnerSubscriptionView({
               </div>
               <p className="mt-1 text-xs text-muted-foreground sm:text-sm">
                 {isExpired
-                  ? `Expired on ${formattedDate}. Please buy a plan to continue WhatsApp automation.`
+                  ? `Expired on ${formattedDate}. Please buy a plan and upload payment proof to continue.`
                   : daysLeft === 0
                     ? `Expires today (${formattedDate}). Please renew to avoid interruption.`
                     : `Valid until ${formattedDate} · ${daysLeft} day${daysLeft === 1 ? "" : "s"} remaining`}
@@ -202,9 +249,10 @@ export function OwnerSubscriptionView({
                 {pendingReq.amount.toLocaleString("en-IN")}/mo)
               </p>
               <p className="mt-0.5 text-xs text-muted-foreground">
-                Our team is verifying your manual payment
-                {pendingReq.utrOrNote ? ` (${pendingReq.utrOrNote})` : ""}. Once
-                approved by admin, your plan will activate automatically.
+                Your payment screenshot
+                {pendingReq.utrOrNote ? ` & ref (${pendingReq.utrOrNote})` : ""}{" "}
+                is under review by Admin. Once approved, your plan will activate
+                immediately.
               </p>
             </div>
           </CardContent>
@@ -222,7 +270,7 @@ export function OwnerSubscriptionView({
               </p>
               <p className="mt-0.5 text-xs text-muted-foreground">
                 {latestRejected.reviewNote ||
-                  "Payment could not be verified. Please check and submit again."}
+                  "Payment could not be verified. Please upload a clear payment screenshot and submit again."}
               </p>
             </div>
           </CardContent>
@@ -301,7 +349,11 @@ export function OwnerSubscriptionView({
               <div className="px-5 pb-5 pt-2">
                 <Button
                   type="button"
-                  variant={plan.highlighted && !isButtonsDisabled ? "primary" : "outline"}
+                  variant={
+                    plan.highlighted && !isButtonsDisabled
+                      ? "primary"
+                      : "outline"
+                  }
                   disabled={isButtonsDisabled}
                   onClick={() => openBuyModal(plan)}
                   className="w-full justify-center"
@@ -334,22 +386,22 @@ export function OwnerSubscriptionView({
         })}
       </div>
 
-      {/* Manual Buy Plan Modal */}
-      {selectedPlan && (
+      {/* Manual Buy Plan + PG Select + Screenshot Upload Modal */}
+      {showModal && selectedPlan && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-[2px]">
-          <Card className="w-full max-w-md shadow-[var(--fy-pop)]">
+          <Card className="max-h-[92dvh] w-full max-w-md overflow-y-auto shadow-[var(--fy-pop)]">
             <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
               <div>
                 <CardTitle className="text-lg">
-                  Buy {selectedPlan.name} Plan
+                  Submit Plan Payment Proof
                 </CardTitle>
                 <CardDescription>
-                  Manual payment verification by Qwintech Admin
+                  Select your PG &amp; plan, pay manually, and upload screenshot
                 </CardDescription>
               </div>
               <button
                 type="button"
-                onClick={() => setSelectedPlan(null)}
+                onClick={() => setShowModal(false)}
                 className="grid h-8 w-8 cursor-pointer place-items-center rounded-full text-muted-foreground hover:bg-muted"
               >
                 <X className="h-4 w-4" />
@@ -357,9 +409,44 @@ export function OwnerSubscriptionView({
             </CardHeader>
 
             <CardContent>
-              <form onSubmit={handleConfirmPurchase} className="space-y-4">
+              <form onSubmit={handleConfirmPurchase} className="space-y-3.5">
+                <label className="grid gap-1 text-xs font-medium text-muted-foreground">
+                  Select Your PG
+                  <Select
+                    value={selectedPgId}
+                    onChange={(e) => setSelectedPgId(e.target.value)}
+                    required
+                  >
+                    {pgList.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.name} ({item.area || item.ownerPhone})
+                      </option>
+                    ))}
+                  </Select>
+                </label>
+
+                <label className="grid gap-1 text-xs font-medium text-muted-foreground">
+                  Select Plan
+                  <Select
+                    value={selectedPlanId}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      setSelectedPlanId(nextId);
+                      if (nextId === "multi-pg") {
+                        setPgCount((c) => Math.max(2, c));
+                      }
+                    }}
+                  >
+                    {plans.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name} — ₹{p.priceMonthly}/mo
+                      </option>
+                    ))}
+                  </Select>
+                </label>
+
                 {selectedPlan.id === "multi-pg" && (
-                  <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">
+                  <label className="grid gap-1 text-xs font-medium text-muted-foreground">
                     Number of PG Buildings
                     <Input
                       type="number"
@@ -381,34 +468,67 @@ export function OwnerSubscriptionView({
                       ₹
                       {(
                         selectedPlan.priceMonthly *
-                        (selectedPlan.id === "multi-pg" ? Math.max(2, pgCount) : 1)
+                        (selectedPlan.id === "multi-pg"
+                          ? Math.max(2, pgCount)
+                          : 1)
                       ).toLocaleString("en-IN")}
                       /mo
                     </span>
                   </div>
-                  <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
+                  <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
                     Pay manually via UPI / Bank Transfer to{" "}
                     <span className="font-semibold text-foreground">
                       Qwintech Devs (+91 9978217711)
                     </span>{" "}
-                    and submit below. Admin will verify and activate your plan.
+                    and upload your payment screenshot below for Admin approval.
                   </p>
                 </div>
 
-                <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">
-                  UTR / Transaction Reference or Note (Optional)
+                <label className="block cursor-pointer rounded-2xl border border-dashed border-border bg-muted/30 p-4 text-center transition-colors hover:bg-muted/50">
+                  <Upload className="mx-auto h-5 w-5 text-muted-foreground" />
+                  <p className="mt-1.5 text-xs font-semibold text-foreground">
+                    {screenshotFileName ||
+                      "Upload Payment Screenshot (Required)"}
+                  </p>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleScreenshotChange}
+                    className="hidden"
+                  />
+                </label>
+
+                {screenshotDataUrl && (
+                  <div className="overflow-hidden rounded-xl border border-border bg-muted/20 p-1.5">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={screenshotDataUrl}
+                      alt="Payment screenshot preview"
+                      className="max-h-40 w-full rounded-lg object-contain"
+                    />
+                  </div>
+                )}
+
+                <label className="grid gap-1 text-xs font-medium text-muted-foreground">
+                  UTR / Transaction Reference (Optional)
                   <Input
                     value={utrOrNote}
                     onChange={(e) => setUtrOrNote(e.target.value)}
-                    placeholder="e.g. UPI Ref 412983746123 / Paid via GPay"
+                    placeholder="e.g. UPI Ref 412983746123"
                   />
                 </label>
+
+                {formError && (
+                  <p className="rounded-xl bg-[var(--fy-rose-bg)] px-3 py-2 text-xs font-medium text-[var(--fy-rose)]">
+                    {formError}
+                  </p>
+                )}
 
                 <div className="flex items-center justify-end gap-2 pt-1">
                   <Button
                     type="button"
                     variant="outline"
-                    onClick={() => setSelectedPlan(null)}
+                    onClick={() => setShowModal(false)}
                   >
                     Cancel
                   </Button>

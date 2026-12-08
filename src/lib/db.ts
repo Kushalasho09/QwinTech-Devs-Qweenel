@@ -62,10 +62,27 @@ export interface SubscriptionRequest {
   pgCount: number;
   amount: number;
   utrOrNote?: string;
+  screenshotDataUrl?: string;
+  screenshotFileName?: string;
   status: "pending" | "approved" | "rejected";
   requestedAt: string;
   reviewedAt?: string;
   reviewNote?: string;
+}
+
+export interface ComplaintRecord {
+  id: string;
+  pgId: string;
+  pgName: string;
+  tenantName: string;
+  tenantPhone: string;
+  roomNumber: string;
+  category: string;
+  description: string;
+  photoDataUrl?: string;
+  status: "open" | "in_progress" | "resolved";
+  createdAt: string;
+  resolvedAt?: string;
 }
 
 export interface QwinBotDb {
@@ -79,6 +96,7 @@ export interface QwinBotDb {
   paymentProofs: PaymentProof[];
   plans: SubscriptionPlan[];
   subscriptionRequests: SubscriptionRequest[];
+  complaints: ComplaintRecord[];
   chefs: ChefMember[];
   chefAutoSend: boolean;
   chefCutoffTime: string;
@@ -169,6 +187,7 @@ const INITIAL_EMPTY_DB: QwinBotDb = {
   paymentProofs: [],
   plans: structuredClone(DEFAULT_PLANS),
   subscriptionRequests: [],
+  complaints: [],
   chefs: [],
   chefAutoSend: true,
   chefCutoffTime: "18:00",
@@ -209,6 +228,7 @@ export function readDb(): QwinBotDb {
       subscriptionRequests: Array.isArray(parsed.subscriptionRequests)
         ? parsed.subscriptionRequests
         : [],
+      complaints: Array.isArray(parsed.complaints) ? parsed.complaints : [],
       chefs: Array.isArray(parsed.chefs) ? parsed.chefs : [],
       chefAutoSend:
         typeof parsed.chefAutoSend === "boolean" ? parsed.chefAutoSend : true,

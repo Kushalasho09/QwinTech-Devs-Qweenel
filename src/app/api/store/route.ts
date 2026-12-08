@@ -518,11 +518,20 @@ export async function POST(req: Request) {
     }
 
     if (action === "request_subscription") {
-      const { pgId, planId, pgCount = 1, utrOrNote = "" } = body as {
+      const {
+        pgId,
+        planId,
+        pgCount = 1,
+        utrOrNote = "",
+        screenshotDataUrl = "",
+        screenshotFileName = "",
+      } = body as {
         pgId: string;
         planId: string;
         pgCount?: number;
         utrOrNote?: string;
+        screenshotDataUrl?: string;
+        screenshotFileName?: string;
       };
       const pg = db.pgClients.find((c) => c.id === pgId);
       const plan = db.plans.find((p) => p.id === planId);
@@ -554,12 +563,41 @@ export async function POST(req: Request) {
         pgCount: count,
         amount,
         utrOrNote: String(utrOrNote || "").trim() || undefined,
+        screenshotDataUrl: String(screenshotDataUrl || "").trim() || undefined,
+        screenshotFileName:
+          String(screenshotFileName || "").trim() || undefined,
         status: "pending" as const,
         requestedAt: new Date().toISOString(),
       };
       db.subscriptionRequests.unshift(reqItem);
       writeDb(db);
       return NextResponse.json({ ok: true, request: reqItem, db });
+    }
+
+    if (action === "update_complaint_status") {
+      const { id, status } = body as {
+        id: string;
+        status: "open" | "in_progress" | "resolved";
+      };
+      db.complaints = db.complaints.map((c) =>
+        c.id === id
+          ? {
+              ...c,
+              status,
+              resolvedAt:
+                status === "resolved" ? new Date().toISOString() : undefined,
+            }
+          : c
+      );
+      writeDb(db);
+      return NextResponse.json({ ok: true, db });
+    }
+
+    if (action === "delete_complaint") {
+      const { id } = body as { id: string };
+      db.complaints = db.complaints.filter((c) => c.id !== id);
+      writeDb(db);
+      return NextResponse.json({ ok: true, db });
     }
 
     if (action === "review_subscription_request") {

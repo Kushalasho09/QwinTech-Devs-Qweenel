@@ -16,6 +16,7 @@ import {
   LayoutDashboard,
   Lock,
   LogOut,
+  MessageSquareWarning,
   Moon,
   Search,
   Sun,
@@ -35,6 +36,7 @@ import type { MealScheduleConfig } from "@/components/views/menu-view";
 import type { PgClient, PgProfileDetails } from "@/lib/admin-mock-data";
 import type {
   ChefMember,
+  ComplaintRecord,
   PaymentProof,
   PaymentRecord,
   SubscriptionPlan,
@@ -58,6 +60,7 @@ import { BillingView } from "@/components/views/billing-view";
 import { BotView } from "@/components/views/bot-view";
 import { ProfileView } from "@/components/views/profile-view";
 import { OwnerSubscriptionView } from "@/components/views/owner-subscription-view";
+import { ComplaintsView } from "@/components/views/complaints-view";
 import { QwinBotLogo } from "@/components/qwinbot-logo";
 import { QwintechFooter } from "@/components/qwintech-footer";
 import {
@@ -72,6 +75,7 @@ type OwnerTabId =
   | "rooms"
   | "tenants"
   | "billing"
+  | "complaints"
   | "bot"
   | "subscription"
   | "profile";
@@ -124,6 +128,12 @@ const OWNER_NAV_GROUPS: {
         shortLabel: "Billing",
         icon: IndianRupee,
       },
+      {
+        id: "complaints",
+        label: "Complaints",
+        shortLabel: "Issues",
+        icon: MessageSquareWarning,
+      },
     ],
   },
   {
@@ -175,6 +185,7 @@ export function DashboardShell() {
   const [subscriptionRequests, setSubscriptionRequests] = React.useState<
     SubscriptionRequest[]
   >([]);
+  const [complaints, setComplaints] = React.useState<ComplaintRecord[]>([]);
   const [chefs, setChefs] = React.useState<ChefMember[]>([]);
   const [chefAutoSend, setChefAutoSend] = React.useState(true);
   const [chefCutoffTime, setChefCutoffTime] = React.useState("18:00");
@@ -192,6 +203,7 @@ export function DashboardShell() {
       paymentProofs?: PaymentProof[];
       plans?: SubscriptionPlan[];
       subscriptionRequests?: SubscriptionRequest[];
+      complaints?: ComplaintRecord[];
       chefs?: ChefMember[];
       chefAutoSend?: boolean;
       chefCutoffTime?: string;
@@ -214,6 +226,9 @@ export function DashboardShell() {
       if (Array.isArray(db.plans)) setPlans(db.plans);
       if (Array.isArray(db.subscriptionRequests)) {
         setSubscriptionRequests(db.subscriptionRequests);
+      }
+      if (Array.isArray(db.complaints)) {
+        setComplaints(db.complaints);
       }
       if (Array.isArray(db.chefs)) setChefs(db.chefs);
       if (typeof db.chefAutoSend === "boolean") setChefAutoSend(db.chefAutoSend);
@@ -1142,12 +1157,34 @@ export function DashboardShell() {
                         onReviewProof={handleReviewProof}
                       />
                     )}
+                    {ownerTab === "complaints" && (
+                      <ComplaintsView
+                        pgId={matchedPg?.id || ""}
+                        pgName={activePgName}
+                        complaints={complaints}
+                        onUpdateStatus={(id, status) =>
+                          mutateStore("update_complaint_status", { id, status })
+                        }
+                        onDelete={(id) =>
+                          mutateStore("delete_complaint", { id })
+                        }
+                      />
+                    )}
                     {ownerTab === "bot" && (
                       <BotView ownerPhone={matchedPg?.ownerPhone} />
                     )}
                     {ownerTab === "subscription" && (
                       <OwnerSubscriptionView
                         pg={matchedPg}
+                        ownerPgs={
+                          matchedPg
+                            ? pgClients.filter(
+                                (c) =>
+                                  c.ownerPhone === matchedPg.ownerPhone ||
+                                  c.id === matchedPg.id
+                              )
+                            : pgClients
+                        }
                         plans={plans}
                         requests={subscriptionRequests}
                         onRequestPlan={async (payload) => {
@@ -1216,6 +1253,12 @@ export function DashboardShell() {
                     id: "tenants" as OwnerTabId,
                     label: "Tenants & Receipts",
                     icon: Users,
+                    disabled: isProfileLocked,
+                  },
+                  {
+                    id: "complaints" as OwnerTabId,
+                    label: "Complaints",
+                    icon: MessageSquareWarning,
                     disabled: isProfileLocked,
                   },
                   {

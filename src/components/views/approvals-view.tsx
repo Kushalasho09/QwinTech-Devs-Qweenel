@@ -7,6 +7,7 @@ import {
   Clock,
   Phone,
   Send,
+  X,
   XCircle,
 } from "lucide-react";
 import {
@@ -70,6 +71,9 @@ export function ApprovalsView({
   const [reminderStatus, setReminderStatus] = React.useState<string | null>(
     null
   );
+  const [previewScreenshot, setPreviewScreenshot] = React.useState<
+    string | null
+  >(null);
 
   const pending = requests.filter((r) => r.status === "pending");
   const history = requests.filter((r) => r.status !== "pending");
@@ -203,6 +207,26 @@ export function ApprovalsView({
                     </p>
                   )}
 
+                  {req.screenshotDataUrl && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPreviewScreenshot(req.screenshotDataUrl || null)
+                      }
+                      className="block w-full cursor-pointer overflow-hidden rounded-xl border border-border bg-muted/20 p-1 text-left transition-opacity hover:opacity-90"
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={req.screenshotDataUrl}
+                        alt={`Payment screenshot for ${req.pgName}`}
+                        className="h-32 w-full rounded-lg object-cover"
+                      />
+                      <span className="mt-1 block px-1 text-[11px] font-medium text-[var(--fy-mark)]">
+                        Click to zoom payment screenshot
+                      </span>
+                    </button>
+                  )}
+
                   <div className="grid grid-cols-2 gap-2 pt-1">
                     <Button
                       type="button"
@@ -328,6 +352,30 @@ export function ApprovalsView({
                 </CardContent>
               </Card>
             ))}
+          </div>
+        </div>
+      )}
+
+      {/* Zoom Screenshot Modal */}
+      {previewScreenshot && (
+        <div
+          onClick={() => setPreviewScreenshot(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-xs"
+        >
+          <div className="relative max-h-[88dvh] max-w-2xl">
+            <button
+              type="button"
+              onClick={() => setPreviewScreenshot(null)}
+              className="absolute -top-3 -right-3 grid h-8 w-8 cursor-pointer place-items-center rounded-full bg-card text-foreground shadow-md"
+            >
+              <X className="h-4 w-4" />
+            </button>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={previewScreenshot}
+              alt="Payment screenshot"
+              className="max-h-[82dvh] rounded-2xl object-contain"
+            />
           </div>
         </div>
       )}
