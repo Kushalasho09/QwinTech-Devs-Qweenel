@@ -18,6 +18,7 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
+  Select,
 } from "@/components/ui/primitives";
 import type { PgClient } from "@/lib/admin-mock-data";
 import type { SubscriptionRequest } from "@/lib/db";
@@ -31,6 +32,10 @@ interface ApprovalsViewProps {
     reviewNote?: string
   ) => Promise<void>;
   onSendReminders: (pgId?: string, force?: boolean) => Promise<string>;
+  onSimulateExpiry?: (
+    pgId: string,
+    mode: "trial" | "expiring_1d" | "expired"
+  ) => Promise<void>;
 }
 
 function getClientDaysLeft(client: PgClient): {
@@ -65,6 +70,7 @@ export function ApprovalsView({
   clients,
   onReview,
   onSendReminders,
+  onSimulateExpiry,
 }: ApprovalsViewProps) {
   const [busyId, setBusyId] = React.useState<string | null>(null);
   const [reminderBusy, setReminderBusy] = React.useState(false);
@@ -74,6 +80,14 @@ export function ApprovalsView({
   const [previewScreenshot, setPreviewScreenshot] = React.useState<
     string | null
   >(null);
+  const [simPgId, setSimPgId] = React.useState<string>(clients[0]?.id || "");
+  const [simNote, setSimNote] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (!simPgId && clients[0]?.id) {
+      setSimPgId(clients[0].id);
+    }
+  }, [clients, simPgId]);
 
   const pending = requests.filter((r) => r.status === "pending");
   const history = requests.filter((r) => r.status !== "pending");
@@ -354,6 +368,74 @@ export function ApprovalsView({
             ))}
           </div>
         </div>
+      )}
+
+      {/* Simulator for Testing */}
+      {onSimulateExpiry && clients.length > 0 && (
+        <Card className="border border-dashed border-border">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm">
+              Simulate Subscription State (Testing)
+            </CardTitle>
+            <CardDescription className="text-xs">
+              Quickly test Free Trial, 1-Day Expiring Reminder, or Expired Buy
+              Plan flow for any PG.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3 sm:flex-row sm:items-center">
+            <Select
+              value={simPgId}
+              onChange={(e) => setSimPgId(e.target.value)}
+              className="sm:w-56"
+            >
+              {clients.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name} ({c.status})
+                </option>
+              ))}
+            </Select>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={async () => {
+                  await onSimulateExpiry(simPgId, "trial");
+                  setSimNote("Reset to 14-day Free Trial — Buy Plan enabled!");
+                }}
+              >
+                Reset to Free Trial
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={async () => {
+                  await onSimulateExpiry(simPgId, "expiring_1d");
+                  setSimNote("Set expiry to 1 day left (appears in Expiring Soon).");
+                }}
+              >
+                Expire in 1 Day
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={async () => {
+                  await onSimulateExpiry(simPgId, "expired");
+                  setSimNote("Marked as Expired — owner can now renew & upload screenshot.");
+                }}
+              >
+                Mark Expired
+              </Button>
+            </div>
+            {simNote && (
+              <span className="text-xs font-medium text-[var(--fy-mark)]">
+                {simNote}
+              </span>
+            )}
+          </CardContent>
+        </Card>
       )}
 
       {/* Zoom Screenshot Modal */}

@@ -600,6 +600,46 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true, db });
     }
 
+    if (action === "simulate_pg_expiry") {
+      const { pgId, mode } = body as {
+        pgId: string;
+        mode: "trial" | "expiring_1d" | "expired";
+      };
+      const now = new Date();
+      const targetExpiry =
+        mode === "expired"
+          ? new Date(now.getTime() - 1 * 24 * 60 * 60 * 1000)
+          : mode === "expiring_1d"
+            ? new Date(now.getTime() + 1 * 24 * 60 * 60 * 1000)
+            : new Date(now.getTime() + 14 * 24 * 60 * 60 * 1000);
+
+      db.pgClients = db.pgClients.map((c) => {
+        if (c.id !== pgId) return c;
+        if (mode === "trial") {
+          return {
+            ...c,
+            status: "trial",
+            plan: "Trial",
+            planId: undefined,
+            monthlyFee: 0,
+            botOnline: true,
+            planStartedAt: now.toISOString(),
+            planExpiresAt: targetExpiry.toISOString(),
+            expiryReminderSentFor: undefined,
+          };
+        }
+        return {
+          ...c,
+          status: mode === "expired" ? "paused" : c.status,
+          botOnline: mode !== "expired",
+          planExpiresAt: targetExpiry.toISOString(),
+          expiryReminderSentFor: undefined,
+        };
+      });
+      writeDb(db);
+      return NextResponse.json({ ok: true, db });
+    }
+
     if (action === "review_subscription_request") {
       const { requestId, decision, reviewNote = "" } = body as {
         requestId: string;

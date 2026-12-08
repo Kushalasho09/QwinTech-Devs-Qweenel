@@ -306,6 +306,21 @@ export default function QwintechAdminPage() {
               clients={pgClients}
               onReview={handleReviewRequest}
               onSendReminders={handleSendReminders}
+              onSimulateExpiry={async (pgId, mode) => {
+                const res = await fetch("/api/store", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    action: "simulate_pg_expiry",
+                    pgId,
+                    mode,
+                  }),
+                });
+                if (res.ok) {
+                  const data = await res.json();
+                  if (data.db?.pgClients) setPgClients(data.db.pgClients);
+                }
+              }}
             />
           )}
           {tab === "plans" && (

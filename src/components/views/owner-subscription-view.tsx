@@ -108,7 +108,11 @@ export function OwnerSubscriptionView({
     !pendingReq && myRequests[0]?.status === "rejected" ? myRequests[0] : null;
 
   const { daysLeft, isExpired, formattedDate } = getExpiryInfo(pg);
-  const hasActivePaidPlan = Boolean(pg && pg.status === "active" && !isExpired);
+  const isTrialPlan =
+    !pg || pg.status === "trial" || pg.plan === "Trial" || pg.monthlyFee === 0;
+  const hasActivePaidPlan = Boolean(
+    pg && pg.status === "active" && !isTrialPlan && !isExpired
+  );
   const isButtonsDisabled = Boolean(hasActivePaidPlan || pendingReq || !pg);
 
   const selectedPlan =
