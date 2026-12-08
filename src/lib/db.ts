@@ -29,6 +29,20 @@ export interface ChefMember {
   active: boolean;
 }
 
+export interface StaffMember {
+  id: string;
+  name: string;
+  phone: string;
+  role:
+    | "Cleaning"
+    | "Plumbing"
+    | "Electrical"
+    | "Maintenance"
+    | "Security"
+    | "All Tasks";
+  active: boolean;
+}
+
 export interface PaymentProof {
   id: string;
   tenantId: string;
@@ -83,6 +97,14 @@ export interface ComplaintRecord {
   status: "open" | "in_progress" | "resolved";
   createdAt: string;
   resolvedAt?: string;
+  assignedStaffId?: string;
+  assignedStaffName?: string;
+  assignedStaffPhone?: string;
+  assignedNote?: string;
+  assignedAt?: string;
+  staffPhotoDataUrl?: string;
+  staffRemarks?: string;
+  staffCompletedAt?: string;
 }
 
 export interface QwinBotDb {
@@ -98,6 +120,7 @@ export interface QwinBotDb {
   subscriptionRequests: SubscriptionRequest[];
   complaints: ComplaintRecord[];
   chefs: ChefMember[];
+  staff: StaffMember[];
   chefAutoSend: boolean;
   chefCutoffTime: string;
   chefMessageTemplate: string;
@@ -189,6 +212,7 @@ const INITIAL_EMPTY_DB: QwinBotDb = {
   subscriptionRequests: [],
   complaints: [],
   chefs: [],
+  staff: [],
   chefAutoSend: true,
   chefCutoffTime: "18:00",
   chefMessageTemplate: "",
@@ -230,6 +254,7 @@ export function readDb(): QwinBotDb {
         : [],
       complaints: Array.isArray(parsed.complaints) ? parsed.complaints : [],
       chefs: Array.isArray(parsed.chefs) ? parsed.chefs : [],
+      staff: Array.isArray(parsed.staff) ? parsed.staff : [],
       chefAutoSend:
         typeof parsed.chefAutoSend === "boolean" ? parsed.chefAutoSend : true,
       chefCutoffTime:

@@ -11,6 +11,7 @@ import {
   Send,
   Trash2,
   Users,
+  Wrench,
 } from "lucide-react";
 import {
   Badge,
@@ -36,7 +37,7 @@ import {
   formatIndianPhoneInput,
   validateIndianMobile,
 } from "@/lib/validators";
-import type { ChefMember } from "@/lib/db";
+import type { ChefMember, StaffMember } from "@/lib/db";
 import type { DayMenu, Tenant } from "@/lib/mock-data";
 
 interface ChefViewProps {
@@ -45,6 +46,7 @@ interface ChefViewProps {
   tenants: Tenant[];
   todayMenu: Pick<DayMenu, "breakfast" | "lunch" | "dinner">;
   chefs: ChefMember[];
+  staff?: StaffMember[];
   chefAutoSend: boolean;
   chefCutoffTime: string;
   chefMessageTemplate: string;
@@ -55,6 +57,13 @@ interface ChefViewProps {
   }) => void;
   onToggleChef: (id: string) => void;
   onDeleteChef: (id: string) => void;
+  onAddStaff?: (member: {
+    name: string;
+    phone: string;
+    role: StaffMember["role"];
+  }) => void;
+  onToggleStaff?: (id: string) => void;
+  onDeleteStaff?: (id: string) => void;
   onSaveChefSettings: (settings: {
     chefAutoSend: boolean;
     chefCutoffTime: string;
@@ -68,18 +77,30 @@ export function ChefView({
   tenants,
   todayMenu,
   chefs,
+  staff = [],
   chefAutoSend,
   chefCutoffTime,
   chefMessageTemplate,
   onAddChef,
   onToggleChef,
   onDeleteChef,
+  onAddStaff,
+  onToggleStaff,
+  onDeleteStaff,
   onSaveChefSettings,
 }: ChefViewProps) {
   const [name, setName] = React.useState("");
   const [phone, setPhone] = React.useState("+91 ");
   const [role, setRole] = React.useState<ChefMember["role"]>("All Meals");
   const [phoneError, setPhoneError] = React.useState<string | null>(null);
+
+  const [staffName, setStaffName] = React.useState("");
+  const [staffPhone, setStaffPhone] = React.useState("+91 ");
+  const [staffRole, setStaffRole] =
+    React.useState<StaffMember["role"]>("Cleaning");
+  const [staffPhoneError, setStaffPhoneError] = React.useState<string | null>(
+    null
+  );
 
   const [autoSend, setAutoSend] = React.useState(chefAutoSend);
   const [cutoffTime, setCutoffTime] = React.useState(chefCutoffTime || "18:00");
@@ -491,6 +512,130 @@ export function ChefView({
           </CardContent>
         </Card>
       </div>
+
+      {/* PG Staff Directory (Cleaning, Plumbing, Electrical, Maintenance) */}
+      {onAddStaff && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Wrench className="h-4 w-4 shrink-0 text-[var(--fy-mark)]" />
+              PG Staff (Cleaning &amp; Maintenance) ({staff.length})
+            </CardTitle>
+            <CardDescription>
+              Add cleaning, plumbing, electrical, or maintenance staff to assign
+              tenant complaints directly via WhatsApp.
+            </CardDescription>
+          </CardHeader>
+
+          <CardContent className="space-y-4">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const cleanName = staffName.trim();
+                const err = validateIndianMobile(staffPhone, true);
+                if (!cleanName || err) {
+                  setStaffPhoneError(err || "Enter staff name.");
+                  return;
+                }
+                setStaffPhoneError(null);
+                onAddStaff({
+                  name: cleanName,
+                  phone: staffPhone.trim(),
+                  role: staffRole,
+                });
+                setStaffName("");
+                setStaffPhone("+91 ");
+              }}
+              className="grid gap-3 rounded-2xl bg-muted/50 p-3.5 sm:grid-cols-12"
+            >
+              <Input
+                required
+                value={staffName}
+                onChange={(e) => setStaffName(e.target.value)}
+                placeholder="Staff name (e.g. Suresh)"
+                className="bg-card sm:col-span-4"
+              />
+              <Input
+                required
+                value={staffPhone}
+                onChange={(e) =>
+                  setStaffPhone(formatIndianPhoneInput(e.target.value))
+                }
+                placeholder="+91 98765 43210"
+                className="bg-card font-mono sm:col-span-4"
+              />
+              <Select
+                value={staffRole}
+                onChange={(e) =>
+                  setStaffRole(e.target.value as StaffMember["role"])
+                }
+                className="bg-card sm:col-span-2"
+              >
+                <option value="Cleaning">Cleaning</option>
+                <option value="Plumbing">Plumbing</option>
+                <option value="Electrical">Electrical</option>
+                <option value="Maintenance">Maintenance</option>
+                <option value="Security">Security</option>
+                <option value="All Tasks">All Tasks</option>
+              </Select>
+              <Button type="submit" size="sm" className="w-full sm:col-span-2">
+                <Plus className="h-3.5 w-3.5" />
+                Add Staff
+              </Button>
+              {staffPhoneError && (
+                <p className="text-xs text-[var(--fy-rose)] sm:col-span-12">
+                  {staffPhoneError}
+                </p>
+              )}
+            </form>
+
+            {staff.length === 0 ? (
+              <p className="py-4 text-center text-xs text-muted-foreground">
+                No staff added yet. Add cleaning or maintenance staff above.
+              </p>
+            ) : (
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {staff.map((m) => (
+                  <div
+                    key={m.id}
+                    className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-card p-3.5"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <p className="truncate text-sm font-semibold">
+                          {m.name}
+                        </p>
+                        <Badge variant="secondary">{m.role}</Badge>
+                      </div>
+                      <p className="mt-0.5 font-mono text-xs text-muted-foreground">
+                        {m.phone}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {onToggleStaff && (
+                        <Switch
+                          checked={m.active}
+                          onCheckedChange={() => onToggleStaff(m.id)}
+                        />
+                      )}
+                      {onDeleteStaff && (
+                        <button
+                          type="button"
+                          onClick={() => onDeleteStaff(m.id)}
+                          className="grid h-8 w-8 cursor-pointer place-items-center rounded-full text-muted-foreground hover:bg-muted hover:text-[var(--fy-rose)]"
+                          title="Remove staff"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
 
       <WaSimulateModal
         open={Boolean(simulatePayload)}

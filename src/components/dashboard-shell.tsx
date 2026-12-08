@@ -39,6 +39,7 @@ import type {
   ComplaintRecord,
   PaymentProof,
   PaymentRecord,
+  StaffMember,
   SubscriptionPlan,
   SubscriptionRequest,
 } from "@/lib/db";
@@ -116,8 +117,8 @@ const OWNER_NAV_GROUPS: {
       },
       {
         id: "chef",
-        label: "Chef & Kitchen",
-        shortLabel: "Chef",
+        label: "Chef & Staff",
+        shortLabel: "Staff",
         icon: ChefHat,
       },
       { id: "rooms", label: "Rooms & Beds", shortLabel: "Rooms", icon: BedDouble },
@@ -187,6 +188,7 @@ export function DashboardShell() {
   >([]);
   const [complaints, setComplaints] = React.useState<ComplaintRecord[]>([]);
   const [chefs, setChefs] = React.useState<ChefMember[]>([]);
+  const [staff, setStaff] = React.useState<StaffMember[]>([]);
   const [chefAutoSend, setChefAutoSend] = React.useState(true);
   const [chefCutoffTime, setChefCutoffTime] = React.useState("18:00");
   const [chefMessageTemplate, setChefMessageTemplate] = React.useState("");
@@ -205,6 +207,7 @@ export function DashboardShell() {
       subscriptionRequests?: SubscriptionRequest[];
       complaints?: ComplaintRecord[];
       chefs?: ChefMember[];
+      staff?: StaffMember[];
       chefAutoSend?: boolean;
       chefCutoffTime?: string;
       chefMessageTemplate?: string;
@@ -231,6 +234,7 @@ export function DashboardShell() {
         setComplaints(db.complaints);
       }
       if (Array.isArray(db.chefs)) setChefs(db.chefs);
+      if (Array.isArray(db.staff)) setStaff(db.staff);
       if (typeof db.chefAutoSend === "boolean") setChefAutoSend(db.chefAutoSend);
       if (typeof db.chefCutoffTime === "string" && db.chefCutoffTime) {
         setChefCutoffTime(db.chefCutoffTime);
@@ -1075,12 +1079,22 @@ export function DashboardShell() {
                         tenants={tenants}
                         todayMenu={todayMenu}
                         chefs={chefs}
+                        staff={staff}
                         chefAutoSend={chefAutoSend}
                         chefCutoffTime={chefCutoffTime}
                         chefMessageTemplate={chefMessageTemplate}
                         onAddChef={handleAddChef}
                         onToggleChef={handleToggleChef}
                         onDeleteChef={handleDeleteChef}
+                        onAddStaff={(member) =>
+                          mutateStore("add_staff", member)
+                        }
+                        onToggleStaff={(id) =>
+                          mutateStore("toggle_staff", { id })
+                        }
+                        onDeleteStaff={(id) =>
+                          mutateStore("delete_staff", { id })
+                        }
                         onSaveChefSettings={handleSaveChefSettings}
                       />
                     )}
@@ -1129,6 +1143,9 @@ export function DashboardShell() {
                         rooms={rooms}
                         tenants={filteredTenants}
                         paymentHistory={paymentHistory}
+                        onUpdateTenant={async (payload) => {
+                          await mutateStore("update_tenant", payload);
+                        }}
                       />
                     )}
                     {ownerTab === "billing" && (
@@ -1162,8 +1179,13 @@ export function DashboardShell() {
                         pgId={matchedPg?.id || ""}
                         pgName={activePgName}
                         complaints={complaints}
-                        onUpdateStatus={(id, status) =>
-                          mutateStore("update_complaint_status", { id, status })
+                        staff={staff}
+                        onUpdateStatus={(id, status, assignment) =>
+                          mutateStore("update_complaint_status", {
+                            id,
+                            status,
+                            ...(assignment || {}),
+                          })
                         }
                         onDelete={(id) =>
                           mutateStore("delete_complaint", { id })
@@ -1245,7 +1267,7 @@ export function DashboardShell() {
                   },
                   {
                     id: "chef" as OwnerTabId,
-                    label: "Chef & Kitchen",
+                    label: "Chef & Staff",
                     icon: ChefHat,
                     disabled: isProfileLocked,
                   },

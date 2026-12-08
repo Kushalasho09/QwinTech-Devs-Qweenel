@@ -4,6 +4,7 @@ import {
   readDb,
   writeDb,
   type ChefMember,
+  type StaffMember,
   type SubscriptionPlan,
 } from "@/lib/db";
 import type { MealResponseStatus, MealType } from "@/lib/mock-data";
@@ -213,6 +214,7 @@ export async function POST(req: Request) {
         id,
         name,
         phone,
+        monthlyRent,
         address,
         aadhar,
         fatherPhone,
@@ -225,6 +227,7 @@ export async function POST(req: Request) {
         id: string;
         name: string;
         phone: string;
+        monthlyRent?: number;
         address?: string;
         aadhar?: string;
         fatherPhone?: string;
@@ -240,6 +243,10 @@ export async function POST(req: Request) {
               ...t,
               name: name.trim() || t.name,
               phone: phone.trim() || t.phone,
+              monthlyRent:
+                monthlyRent !== undefined
+                  ? Number(monthlyRent) || t.monthlyRent
+                  : t.monthlyRent,
               address: address?.trim() ?? t.address,
               aadhar: aadhar?.trim() ?? t.aadhar,
               fatherPhone: fatherPhone?.trim() ?? t.fatherPhone,
@@ -468,6 +475,40 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true, db });
     }
 
+    if (action === "add_staff") {
+      const { name, phone, role } = body as {
+        name: string;
+        phone: string;
+        role?: StaffMember["role"];
+      };
+      const member: StaffMember = {
+        id: `staff${Date.now()}`,
+        name: String(name || "").trim(),
+        phone: String(phone || "").trim(),
+        role: role || "Cleaning",
+        active: true,
+      };
+      db.staff.push(member);
+      writeDb(db);
+      return NextResponse.json({ ok: true, staff: member, db });
+    }
+
+    if (action === "toggle_staff") {
+      const { id } = body as { id: string };
+      db.staff = db.staff.map((s) =>
+        s.id === id ? { ...s, active: !s.active } : s
+      );
+      writeDb(db);
+      return NextResponse.json({ ok: true, db });
+    }
+
+    if (action === "delete_staff") {
+      const { id } = body as { id: string };
+      db.staff = db.staff.filter((s) => s.id !== id);
+      writeDb(db);
+      return NextResponse.json({ ok: true, db });
+    }
+
     if (action === "update_chef_settings") {
       const { chefAutoSend, chefCutoffTime, chefMessageTemplate } = body as {
         chefAutoSend?: boolean;
@@ -575,15 +616,44 @@ export async function POST(req: Request) {
     }
 
     if (action === "update_complaint_status") {
-      const { id, status } = body as {
+      const {
+        id,
+        status,
+        assignedStaffId,
+        assignedStaffName,
+        assignedStaffPhone,
+        assignedNote,
+      } = body as {
         id: string;
         status: "open" | "in_progress" | "resolved";
+        assignedStaffId?: string;
+        assignedStaffName?: string;
+        assignedStaffPhone?: string;
+        assignedNote?: string;
       };
       db.complaints = db.complaints.map((c) =>
         c.id === id
           ? {
               ...c,
               status,
+              assignedStaffId:
+                assignedStaffId !== undefined
+                  ? assignedStaffId
+                  : c.assignedStaffId,
+              assignedStaffName:
+                assignedStaffName !== undefined
+                  ? assignedStaffName
+                  : c.assignedStaffName,
+              assignedStaffPhone:
+                assignedStaffPhone !== undefined
+                  ? assignedStaffPhone
+                  : c.assignedStaffPhone,
+              assignedNote:
+                assignedNote !== undefined ? assignedNote : c.assignedNote,
+              assignedAt:
+                status === "in_progress" && assignedStaffName
+                  ? new Date().toISOString()
+                  : c.assignedAt,
               resolvedAt:
                 status === "resolved" ? new Date().toISOString() : undefined,
             }

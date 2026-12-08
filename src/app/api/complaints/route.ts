@@ -1,8 +1,6 @@
 import { NextResponse } from "next/server";
 import { readDb, writeDb } from "@/lib/db";
 
-const WORKER_URL = process.env.WA_WORKER_URL || "http://localhost:3001";
-
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
   const pgId = searchParams.get("pgId") || "";
@@ -75,25 +73,6 @@ export async function POST(req: Request) {
 
     db.complaints.unshift(record);
     writeDb(db);
-
-    // Best-effort WhatsApp alert to PG owner
-    if (pg.ownerPhone) {
-      const msg = [
-        `*New PG Complaint — ${pg.name}*`,
-        `Tenant: *${tenantName}* (Room ${roomNumber})`,
-        tenantPhone ? `Phone: ${tenantPhone}` : "",
-        `Category: ${category}`,
-        `Issue: ${description}`,
-      ]
-        .filter(Boolean)
-        .join("\n");
-
-      fetch(`${WORKER_URL}/send-dm`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phone: pg.ownerPhone, message: msg }),
-      }).catch(() => {});
-    }
 
     return NextResponse.json({ ok: true, complaint: record });
   } catch (err) {

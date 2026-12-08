@@ -9,6 +9,7 @@ import {
   Eye,
   FileDown,
   History,
+  Pencil,
   Receipt,
   Send,
   ShieldCheck,
@@ -23,8 +24,13 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
+  Input,
   Select,
 } from "@/components/ui/primitives";
+import {
+  formatAadharInput,
+  formatIndianPhoneInput,
+} from "@/lib/validators";
 import {
   WaSimulateModal,
   type WaSimulatePayload,
@@ -47,6 +53,7 @@ interface TenantsViewProps {
   rooms: Room[];
   tenants: Tenant[];
   paymentHistory: PaymentRecord[];
+  onUpdateTenant?: (payload: Record<string, unknown>) => Promise<void> | void;
 }
 
 export function TenantsView({
@@ -58,6 +65,7 @@ export function TenantsView({
   rooms,
   tenants,
   paymentHistory,
+  onUpdateTenant,
 }: TenantsViewProps) {
   const [selectedRoomId, setSelectedRoomId] = React.useState<string>(
     () => rooms[0]?.id || "all"
@@ -71,6 +79,38 @@ export function TenantsView({
   const [simulatePayload, setSimulatePayload] =
     React.useState<WaSimulatePayload | null>(null);
   const [showDetailsModal, setShowDetailsModal] = React.useState(false);
+  const [showEditModal, setShowEditModal] = React.useState(false);
+  const [editSaving, setEditSaving] = React.useState(false);
+  const [editForm, setEditForm] = React.useState({
+    id: "",
+    name: "",
+    phone: "",
+    monthlyRent: "",
+    depositAmount: "",
+    depositDate: "",
+    occupation: "",
+    aadhar: "",
+    fatherPhone: "",
+    emergencyPhone: "",
+    address: "",
+  });
+
+  const openEditTenant = (t: Tenant) => {
+    setEditForm({
+      id: t.id,
+      name: t.name || "",
+      phone: t.phone || "",
+      monthlyRent: String(t.monthlyRent || 0),
+      depositAmount: String(t.depositAmount || 0),
+      depositDate: t.depositDate || "",
+      occupation: t.occupation || "",
+      aadhar: t.aadhar || "",
+      fatherPhone: t.fatherPhone || "",
+      emergencyPhone: t.emergencyPhone || "",
+      address: t.address || "",
+    });
+    setShowEditModal(true);
+  };
   const [sendingLink, setSendingLink] = React.useState(false);
   const [linkFeedback, setLinkFeedback] = React.useState<string | null>(null);
   const [copiedProfileLink, setCopiedProfileLink] = React.useState(false);
@@ -421,6 +461,18 @@ export function TenantsView({
                   <Eye className="h-3.5 w-3.5" />
                   View Details
                 </Button>
+                {onUpdateTenant && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => openEditTenant(activeTenant)}
+                    className="w-full justify-center sm:col-span-2"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                    Edit Tenant Details
+                  </Button>
+                )}
               </div>
 
               {!isProfileComplete && (
@@ -681,6 +733,197 @@ export function TenantsView({
                   Close
                 </Button>
               </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {/* Edit Tenant Modal */}
+      {showEditModal && onUpdateTenant && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-[2px]">
+          <Card className="max-h-[90dvh] w-full max-w-lg overflow-y-auto shadow-[var(--fy-pop)]">
+            <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
+              <div>
+                <CardTitle className="text-lg">Edit Tenant Details</CardTitle>
+                <CardDescription>
+                  Update phone number, rent, deposit, or KYC details
+                </CardDescription>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowEditModal(false)}
+                className="grid h-8 w-8 cursor-pointer place-items-center rounded-full text-muted-foreground hover:bg-muted"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </CardHeader>
+            <CardContent>
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setEditSaving(true);
+                  try {
+                    await onUpdateTenant({
+                      id: editForm.id,
+                      name: editForm.name,
+                      phone: editForm.phone,
+                      monthlyRent: Number(editForm.monthlyRent) || 0,
+                      depositAmount: Number(editForm.depositAmount) || 0,
+                      depositDate: editForm.depositDate,
+                      occupation: editForm.occupation,
+                      aadhar: editForm.aadhar,
+                      fatherPhone: editForm.fatherPhone,
+                      emergencyPhone: editForm.emergencyPhone,
+                      address: editForm.address,
+                    });
+                    setShowEditModal(false);
+                  } finally {
+                    setEditSaving(false);
+                  }
+                }}
+                className="space-y-3"
+              >
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="grid gap-1 text-xs font-medium text-muted-foreground">
+                    Full Name
+                    <Input
+                      required
+                      value={editForm.name}
+                      onChange={(e) =>
+                        setEditForm({ ...editForm, name: e.target.value })
+                      }
+                    />
+                  </label>
+                  <label className="grid gap-1 text-xs font-medium text-muted-foreground">
+                    WhatsApp Phone
+                    <Input
+                      required
+                      value={editForm.phone}
+                      onChange={(e) =>
+                        setEditForm({
+                          ...editForm,
+                          phone: formatIndianPhoneInput(e.target.value),
+                        })
+                      }
+                      className="font-mono"
+                    />
+                  </label>
+                  <label className="grid gap-1 text-xs font-medium text-muted-foreground">
+                    Monthly Rent (₹)
+                    <Input
+                      type="number"
+                      min={0}
+                      value={editForm.monthlyRent}
+                      onChange={(e) =>
+                        setEditForm({
+                          ...editForm,
+                          monthlyRent: e.target.value,
+                        })
+                      }
+                      className="font-mono"
+                    />
+                  </label>
+                  <label className="grid gap-1 text-xs font-medium text-muted-foreground">
+                    Security Deposit (₹)
+                    <Input
+                      type="number"
+                      min={0}
+                      value={editForm.depositAmount}
+                      onChange={(e) =>
+                        setEditForm({
+                          ...editForm,
+                          depositAmount: e.target.value,
+                        })
+                      }
+                      className="font-mono"
+                    />
+                  </label>
+                  <label className="grid gap-1 text-xs font-medium text-muted-foreground">
+                    Deposit Date
+                    <Input
+                      type="date"
+                      value={editForm.depositDate}
+                      onChange={(e) =>
+                        setEditForm({
+                          ...editForm,
+                          depositDate: e.target.value,
+                        })
+                      }
+                    />
+                  </label>
+                  <label className="grid gap-1 text-xs font-medium text-muted-foreground">
+                    Occupation
+                    <Input
+                      value={editForm.occupation}
+                      onChange={(e) =>
+                        setEditForm({ ...editForm, occupation: e.target.value })
+                      }
+                    />
+                  </label>
+                  <label className="grid gap-1 text-xs font-medium text-muted-foreground">
+                    Aadhar Number
+                    <Input
+                      value={editForm.aadhar}
+                      onChange={(e) =>
+                        setEditForm({
+                          ...editForm,
+                          aadhar: formatAadharInput(e.target.value),
+                        })
+                      }
+                      className="font-mono"
+                    />
+                  </label>
+                  <label className="grid gap-1 text-xs font-medium text-muted-foreground">
+                    Father&apos;s Mobile
+                    <Input
+                      value={editForm.fatherPhone}
+                      onChange={(e) =>
+                        setEditForm({
+                          ...editForm,
+                          fatherPhone: formatIndianPhoneInput(e.target.value),
+                        })
+                      }
+                      className="font-mono"
+                    />
+                  </label>
+                  <label className="grid gap-1 text-xs font-medium text-muted-foreground sm:col-span-2">
+                    Emergency Contact
+                    <Input
+                      value={editForm.emergencyPhone}
+                      onChange={(e) =>
+                        setEditForm({
+                          ...editForm,
+                          emergencyPhone: formatIndianPhoneInput(
+                            e.target.value
+                          ),
+                        })
+                      }
+                      className="font-mono"
+                    />
+                  </label>
+                  <label className="grid gap-1 text-xs font-medium text-muted-foreground sm:col-span-2">
+                    Permanent Address
+                    <Input
+                      value={editForm.address}
+                      onChange={(e) =>
+                        setEditForm({ ...editForm, address: e.target.value })
+                      }
+                    />
+                  </label>
+                </div>
+                <div className="flex justify-end gap-2 pt-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setShowEditModal(false)}
+                  >
+                    Cancel
+                  </Button>
+                  <Button type="submit" disabled={editSaving}>
+                    {editSaving ? "Saving..." : "Save Changes"}
+                  </Button>
+                </div>
+              </form>
             </CardContent>
           </Card>
         </div>
