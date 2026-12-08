@@ -19,7 +19,7 @@ export function QwinBotLogo({
   return (
     <div
       className={cn(
-        "inline-flex items-center rounded-md select-none dark:bg-white/95 dark:px-2.5 dark:py-1",
+        "inline-flex items-center select-none",
         className
       )}
     >
@@ -27,7 +27,13 @@ export function QwinBotLogo({
       <img
         src="/qweenel-logo.png"
         alt="Qweenel"
-        className={cn(heightClass, "w-auto object-contain")}
+        className={cn(heightClass, "w-auto object-contain dark:hidden")}
+      />
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src="/qweenel-logo-dark.png"
+        alt="Qweenel"
+        className={cn(heightClass, "hidden w-auto object-contain dark:block")}
       />
     </div>
   );
