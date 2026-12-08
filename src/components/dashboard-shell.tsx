@@ -35,6 +35,7 @@ import {
 import type { MealScheduleConfig } from "@/components/views/menu-view";
 import type { PgClient, PgProfileDetails } from "@/lib/admin-mock-data";
 import type {
+  AdminPaymentSettings,
   ChefMember,
   ComplaintRecord,
   PaymentProof,
@@ -186,6 +187,12 @@ export function DashboardShell() {
   const [subscriptionRequests, setSubscriptionRequests] = React.useState<
     SubscriptionRequest[]
   >([]);
+  const [adminPaymentSettings, setAdminPaymentSettings] =
+    React.useState<AdminPaymentSettings>({
+      upiId: "9978217711@yespop",
+      payeeName: "Qwintech Devs",
+      qrDataUrl: "",
+    });
   const [complaints, setComplaints] = React.useState<ComplaintRecord[]>([]);
   const [chefs, setChefs] = React.useState<ChefMember[]>([]);
   const [staff, setStaff] = React.useState<StaffMember[]>([]);
@@ -205,6 +212,7 @@ export function DashboardShell() {
       paymentProofs?: PaymentProof[];
       plans?: SubscriptionPlan[];
       subscriptionRequests?: SubscriptionRequest[];
+      adminPaymentSettings?: AdminPaymentSettings;
       complaints?: ComplaintRecord[];
       chefs?: ChefMember[];
       staff?: StaffMember[];
@@ -229,6 +237,9 @@ export function DashboardShell() {
       if (Array.isArray(db.plans)) setPlans(db.plans);
       if (Array.isArray(db.subscriptionRequests)) {
         setSubscriptionRequests(db.subscriptionRequests);
+      }
+      if (db.adminPaymentSettings) {
+        setAdminPaymentSettings(db.adminPaymentSettings);
       }
       if (Array.isArray(db.complaints)) {
         setComplaints(db.complaints);
@@ -1209,6 +1220,7 @@ export function DashboardShell() {
                         }
                         plans={plans}
                         requests={subscriptionRequests}
+                        adminPaymentSettings={adminPaymentSettings}
                         onRequestPlan={async (payload) => {
                           await mutateStore("request_subscription", payload);
                         }}

@@ -107,6 +107,12 @@ export interface ComplaintRecord {
   staffCompletedAt?: string;
 }
 
+export interface AdminPaymentSettings {
+  upiId: string;
+  payeeName: string;
+  qrDataUrl?: string;
+}
+
 export interface QwinBotDb {
   pgClients: PgClient[];
   rooms: Room[];
@@ -118,6 +124,7 @@ export interface QwinBotDb {
   paymentProofs: PaymentProof[];
   plans: SubscriptionPlan[];
   subscriptionRequests: SubscriptionRequest[];
+  adminPaymentSettings: AdminPaymentSettings;
   complaints: ComplaintRecord[];
   chefs: ChefMember[];
   staff: StaffMember[];
@@ -199,6 +206,12 @@ export const DEFAULT_PLANS: SubscriptionPlan[] = [
   },
 ];
 
+export const DEFAULT_ADMIN_PAYMENT: AdminPaymentSettings = {
+  upiId: "9978217711@yespop",
+  payeeName: "Qwintech Devs",
+  qrDataUrl: "",
+};
+
 const INITIAL_EMPTY_DB: QwinBotDb = {
   pgClients: [],
   rooms: [],
@@ -210,6 +223,7 @@ const INITIAL_EMPTY_DB: QwinBotDb = {
   paymentProofs: [],
   plans: structuredClone(DEFAULT_PLANS),
   subscriptionRequests: [],
+  adminPaymentSettings: structuredClone(DEFAULT_ADMIN_PAYMENT),
   complaints: [],
   chefs: [],
   staff: [],
@@ -252,6 +266,14 @@ export function readDb(): QwinBotDb {
       subscriptionRequests: Array.isArray(parsed.subscriptionRequests)
         ? parsed.subscriptionRequests
         : [],
+      adminPaymentSettings: parsed.adminPaymentSettings?.upiId
+        ? {
+            upiId: parsed.adminPaymentSettings.upiId,
+            payeeName:
+              parsed.adminPaymentSettings.payeeName || "Qwintech Devs",
+            qrDataUrl: parsed.adminPaymentSettings.qrDataUrl || "",
+          }
+        : structuredClone(DEFAULT_ADMIN_PAYMENT),
       complaints: Array.isArray(parsed.complaints) ? parsed.complaints : [],
       chefs: Array.isArray(parsed.chefs) ? parsed.chefs : [],
       staff: Array.isArray(parsed.staff) ? parsed.staff : [],

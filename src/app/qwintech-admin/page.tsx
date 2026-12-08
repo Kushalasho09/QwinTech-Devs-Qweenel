@@ -19,7 +19,11 @@ import { BotView } from "@/components/views/bot-view";
 import { PlansView } from "@/components/views/plans-view";
 import { Badge, Button, Input } from "@/components/ui/primitives";
 import type { PgClient, SubStatus } from "@/lib/admin-mock-data";
-import type { SubscriptionPlan, SubscriptionRequest } from "@/lib/db";
+import type {
+  AdminPaymentSettings,
+  SubscriptionPlan,
+  SubscriptionRequest,
+} from "@/lib/db";
 
 export default function QwintechAdminPage() {
   const router = useRouter();
@@ -34,6 +38,12 @@ export default function QwintechAdminPage() {
   const [subscriptionRequests, setSubscriptionRequests] = React.useState<
     SubscriptionRequest[]
   >([]);
+  const [adminPaymentSettings, setAdminPaymentSettings] =
+    React.useState<AdminPaymentSettings>({
+      upiId: "9978217711@yespop",
+      payeeName: "Qwintech Devs",
+      qrDataUrl: "",
+    });
   const [searchQuery, setSearchQuery] = React.useState("");
 
   const loadClients = React.useCallback(async () => {
@@ -45,6 +55,9 @@ export default function QwintechAdminPage() {
         if (Array.isArray(db.plans)) setPlans(db.plans);
         if (Array.isArray(db.subscriptionRequests)) {
           setSubscriptionRequests(db.subscriptionRequests);
+        }
+        if (db.adminPaymentSettings) {
+          setAdminPaymentSettings(db.adminPaymentSettings);
         }
       }
     } catch {
@@ -304,6 +317,23 @@ export default function QwintechAdminPage() {
             <ApprovalsView
               requests={subscriptionRequests}
               clients={pgClients}
+              paymentSettings={adminPaymentSettings}
+              onSavePaymentSettings={async (settings) => {
+                const res = await fetch("/api/store", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    action: "update_admin_payment",
+                    ...settings,
+                  }),
+                });
+                if (res.ok) {
+                  const data = await res.json();
+                  if (data.db?.adminPaymentSettings) {
+                    setAdminPaymentSettings(data.db.adminPaymentSettings);
+                  }
+                }
+              }}
               onReview={handleReviewRequest}
               onSendReminders={handleSendReminders}
               onSimulateExpiry={async (pgId, mode) => {

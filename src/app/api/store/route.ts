@@ -558,6 +558,24 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true, db });
     }
 
+    if (action === "update_admin_payment") {
+      const { upiId, payeeName, qrDataUrl } = body as {
+        upiId?: string;
+        payeeName?: string;
+        qrDataUrl?: string;
+      };
+      db.adminPaymentSettings = {
+        upiId: String(upiId || "9978217711@yespop").trim(),
+        payeeName: String(payeeName || "Qwintech Devs").trim(),
+        qrDataUrl:
+          qrDataUrl !== undefined
+            ? String(qrDataUrl || "")
+            : db.adminPaymentSettings?.qrDataUrl || "",
+      };
+      writeDb(db);
+      return NextResponse.json({ ok: true, db });
+    }
+
     if (action === "request_subscription") {
       const {
         pgId,

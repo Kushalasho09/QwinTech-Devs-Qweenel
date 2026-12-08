@@ -6,7 +6,9 @@ import {
   CheckCircle2,
   Clock,
   Phone,
+  QrCode,
   Send,
+  Upload,
   X,
   XCircle,
 } from "lucide-react";
@@ -18,14 +20,17 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
+  Input,
   Select,
 } from "@/components/ui/primitives";
 import type { PgClient } from "@/lib/admin-mock-data";
-import type { SubscriptionRequest } from "@/lib/db";
+import type { AdminPaymentSettings, SubscriptionRequest } from "@/lib/db";
 
 interface ApprovalsViewProps {
   requests: SubscriptionRequest[];
   clients: PgClient[];
+  paymentSettings?: AdminPaymentSettings;
+  onSavePaymentSettings?: (settings: AdminPaymentSettings) => Promise<void>;
   onReview: (
     requestId: string,
     decision: "approved" | "rejected",
@@ -68,6 +73,8 @@ function getClientDaysLeft(client: PgClient): {
 export function ApprovalsView({
   requests,
   clients,
+  paymentSettings,
+  onSavePaymentSettings,
   onReview,
   onSendReminders,
   onSimulateExpiry,
@@ -82,6 +89,28 @@ export function ApprovalsView({
   >(null);
   const [simPgId, setSimPgId] = React.useState<string>(clients[0]?.id || "");
   const [simNote, setSimNote] = React.useState<string | null>(null);
+
+  const [upiId, setUpiId] = React.useState(
+    paymentSettings?.upiId || "9978217711@yespop"
+  );
+  const [payeeName, setPayeeName] = React.useState(
+    paymentSettings?.payeeName || "Qwintech Devs"
+  );
+  const [qrDataUrl, setQrDataUrl] = React.useState(
+    paymentSettings?.qrDataUrl || ""
+  );
+  const [savingPayment, setSavingPayment] = React.useState(false);
+  const [paymentSavedMsg, setPaymentSavedMsg] = React.useState<string | null>(
+    null
+  );
+
+  React.useEffect(() => {
+    if (paymentSettings) {
+      setUpiId(paymentSettings.upiId || "9978217711@yespop");
+      setPayeeName(paymentSettings.payeeName || "Qwintech Devs");
+      setQrDataUrl(paymentSettings.qrDataUrl || "");
+    }
+  }, [paymentSettings]);
 
   React.useEffect(() => {
     if (!simPgId && clients[0]?.id) {
@@ -152,6 +181,113 @@ export function ApprovalsView({
         <div className="rounded-2xl border border-border bg-card px-4 py-2.5 text-xs font-medium text-foreground">
           {reminderStatus}
         </div>
+      )}
+
+      {/* Admin UPI & QR Payment Settings */}
+      {onSavePaymentSettings && (
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="flex items-center gap-2 text-base">
+              <QrCode className="h-4 w-4 text-[var(--fy-mark)]" />
+              Admin Payment UPI &amp; QR Code
+            </CardTitle>
+            <CardDescription>
+              PG owners will see this UPI ID and QR code when buying a
+              subscription plan.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setSavingPayment(true);
+                setPaymentSavedMsg(null);
+                try {
+                  await onSavePaymentSettings({
+                    upiId: upiId.trim() || "9978217711@yespop",
+                    payeeName: payeeName.trim() || "Qwintech Devs",
+                    qrDataUrl,
+                  });
+                  setPaymentSavedMsg("Admin UPI & QR saved!");
+                } finally {
+                  setSavingPayment(false);
+                }
+              }}
+              className="grid gap-4 sm:grid-cols-12 sm:items-end"
+            >
+              <label className="grid gap-1 text-xs font-medium text-muted-foreground sm:col-span-4">
+                Payee Name
+                <Input
+                  value={payeeName}
+                  onChange={(e) => setPayeeName(e.target.value)}
+                  placeholder="Qwintech Devs"
+                />
+              </label>
+
+              <label className="grid gap-1 text-xs font-medium text-muted-foreground sm:col-span-4">
+                UPI ID
+                <Input
+                  required
+                  value={upiId}
+                  onChange={(e) => setUpiId(e.target.value)}
+                  placeholder="9978217711@yespop"
+                  className="font-mono"
+                />
+              </label>
+
+              <div className="flex flex-wrap items-center gap-2 sm:col-span-4">
+                <label className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-foreground hover:bg-muted">
+                  <Upload className="h-3.5 w-3.5" />
+                  {qrDataUrl ? "Change QR" : "Upload QR"}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      const reader = new FileReader();
+                      reader.onload = () => {
+                        if (typeof reader.result === "string") {
+                          setQrDataUrl(reader.result);
+                        }
+                      };
+                      reader.readAsDataURL(file);
+                    }}
+                    className="hidden"
+                  />
+                </label>
+
+                <Button type="submit" size="sm" disabled={savingPayment}>
+                  {savingPayment ? "Saving..." : "Save UPI & QR"}
+                </Button>
+              </div>
+
+              {qrDataUrl && (
+                <div className="flex items-center gap-3 sm:col-span-12">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={qrDataUrl}
+                    alt="Admin UPI QR"
+                    className="h-24 w-24 rounded-xl border border-border bg-white p-1 object-contain"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setQrDataUrl("")}
+                    className="cursor-pointer text-xs font-medium text-[var(--fy-rose)] hover:underline"
+                  >
+                    Remove QR
+                  </button>
+                </div>
+              )}
+
+              {paymentSavedMsg && (
+                <p className="text-xs font-medium text-[var(--fy-mark)] sm:col-span-12">
+                  {paymentSavedMsg}
+                </p>
+              )}
+            </form>
+          </CardContent>
+        </Card>
       )}
 
       {/* Pending Approvals */}
