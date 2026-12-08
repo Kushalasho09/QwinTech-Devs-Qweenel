@@ -1,0 +1,196 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:is(.dark *));
+
+:root {
+  --fy-a: #059669;
+  --fy-950: color-mix(in srgb, var(--fy-a) 46%, #000);
+  --fy-800: color-mix(in srgb, var(--fy-a) 76%, #000);
+  --fy-700: var(--fy-a);
+  --fy-600: color-mix(in oklab, var(--fy-a) 86%, #fff);
+  --fy-400: color-mix(in oklab, var(--fy-a) 60%, #fff);
+  --fy-100: color-mix(in oklab, var(--fy-a) 13%, #fff);
+
+  --background: #e9ebe9;
+  --muted: #f5f6f5;
+  --card: #fdfdfc;
+  --card-foreground: #131a15;
+  --foreground: #131a15;
+  --muted-foreground: #646d67;
+  --border: #e3e7e4;
+  --input: #e3e7e4;
+  --ring: var(--fy-600);
+  --primary: var(--fy-700);
+  --primary-foreground: #f2f8f4;
+  --secondary: #f5f6f5;
+  --secondary-foreground: #131a15;
+  --accent: var(--fy-100);
+  --accent-foreground: #131a15;
+
+  --fy-faint: #6c756f;
+  --fy-hatch: #8d9a92;
+  --fy-text: var(--fy-800);
+  --fy-mark: var(--fy-700);
+  --fy-strong: var(--fy-950);
+  --fy-line: var(--fy-950);
+  --fy-soft: var(--fy-100);
+  --fy-mark-bg: #cdeedb;
+  --fy-amber: #b06d0a;
+  --fy-amber-bg: #fdf3e2;
+  --fy-rose: #c23b3b;
+  --fy-rose-bg: #fdeceb;
+  --fy-shadow: 0 1px 2px rgb(19 26 21 / 0.04), 0 8px 24px -12px rgb(19 26 21 / 0.1);
+  --fy-pop: 0 0 0 1px var(--border), 0 24px 60px -20px rgb(19 26 21 / 0.35);
+  --fy-deep: color-mix(in srgb, var(--fy-950) 55%, #000);
+  --fy-swirl: color-mix(in srgb, var(--fy-400) 22%, transparent);
+  --radius: 1.25rem;
+}
+
+.dark {
+  --background: #0a0e0b;
+  --muted: #111712;
+  --card: #172019;
+  --card-foreground: #e7eee9;
+  --foreground: #e7eee9;
+  --muted-foreground: #9ba69f;
+  --border: #243029;
+  --input: #243029;
+  --secondary: #172019;
+  --secondary-foreground: #e7eee9;
+  --accent: color-mix(in oklab, var(--fy-a) 24%, #172019);
+  --accent-foreground: #e7eee9;
+
+  --fy-faint: #8d9891;
+  --fy-hatch: #5f6d65;
+  --fy-text: var(--fy-400);
+  --fy-mark: var(--fy-400);
+  --fy-strong: color-mix(in oklab, var(--fy-400) 38%, #eef4f0);
+  --fy-line: color-mix(in oklab, var(--fy-400) 60%, transparent);
+  --fy-soft: color-mix(in oklab, var(--fy-a) 24%, #172019);
+  --fy-mark-bg: color-mix(in oklab, var(--fy-a) 45%, transparent);
+  --fy-amber: #f0b45a;
+  --fy-amber-bg: rgb(240 180 90 / 0.12);
+  --fy-rose: #f39191;
+  --fy-rose-bg: rgb(243 145 145 / 0.12);
+  --fy-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 14px 30px -16px rgb(0 0 0 / 0.7);
+  --fy-pop: 0 0 0 1px var(--border), 0 24px 60px -20px rgb(0 0 0 / 0.8);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --font-sans: var(--font-jakarta);
+  --font-mono: var(--font-geist-mono);
+}
+
+* {
+  border-color: var(--border);
+}
+
+body {
+  background-color: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+
+.fy-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--fy-hatch) 55%, transparent) transparent;
+}
+
+.fy-noscroll {
+  scrollbar-width: none;
+}
+.fy-noscroll::-webkit-scrollbar {
+  display: none;
+}
+
+.fy-primary {
+  color: #f2f8f4;
+  background: linear-gradient(180deg, var(--fy-700), var(--fy-950));
+}
+.fy-primary:hover {
+  background: linear-gradient(180deg, var(--fy-600), var(--fy-800));
+}
+
+.fy-ghost {
+  color: var(--foreground);
+  background: var(--card);
+  box-shadow: inset 0 0 0 1.5px var(--fy-line);
+}
+.fy-ghost:hover {
+  background: var(--fy-soft);
+}
+
+.fy-chip {
+  box-shadow: inset 0 0 0 1.5px var(--fy-line);
+}
+.fy-chip:hover {
+  background: var(--fy-soft);
+}
+
+.fy-hero {
+  color: #f1f8f3;
+  background: linear-gradient(135deg, var(--fy-800) 0%, var(--fy-950) 100%);
+  box-shadow: 0 14px 30px -16px color-mix(in srgb, var(--fy-950) 70%, transparent);
+}
+.fy-hero::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(
+    90% 80% at 100% 100%,
+    color-mix(in srgb, var(--fy-400) 28%, transparent),
+    transparent 60%
+  );
+}
+
+.fy-swirl {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  color: #eef6f1;
+  background: var(--fy-deep);
+}
+.fy-swirl::before {
+  content: "";
+  position: absolute;
+  inset: -40%;
+  z-index: -1;
+  background:
+    repeating-radial-gradient(circle at 78% 70%, transparent 0 14px, var(--fy-swirl) 15px 16px),
+    radial-gradient(70% 60% at 85% 85%, var(--fy-700), transparent 70%),
+    radial-gradient(60% 50% at 10% 0%, var(--fy-950), transparent 70%);
+}
+
+.fy-hatch {
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--fy-hatch) 0 2.4px,
+    transparent 2.4px 8px
+  );
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--fy-hatch) 35%, transparent);
+}
+
+.fy-card {
+  border-radius: 20px;
+  background: var(--card);
+  box-shadow: var(--fy-shadow);
+}

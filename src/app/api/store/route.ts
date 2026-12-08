@@ -1,0 +1,751 @@
+import { NextResponse } from "next/server";
+import {
+  DEFAULT_PLANS,
+  readDb,
+  writeDb,
+  type ChefMember,
+  type SubscriptionPlan,
+} from "@/lib/db";
+import type { MealResponseStatus, MealType } from "@/lib/mock-data";
+import type { PgClient, PgProfileDetails } from "@/lib/admin-mock-data";
+
+export async function GET() {
+  const db = readDb();
+  return NextResponse.json(db);
+}
+
+export async function POST(req: Request) {
+  try {
+    const body = await req.json();
+    const db = readDb();
+    const { action } = body as { action: string };
+
+    if (action === "onboard_pg") {
+      const client = body.client as Omit<PgClient, "id" | "joinedAt">;
+      const generatedPasscode =
+        client.passcode?.trim() ||
+        `QB-${Math.floor(1000 + Math.random() * 9000)}`;
+      const now = new Date();
+      const trialDays = client.status === "active" ? 30 : 14;
+      const expiresAt = new Date(
+        now.getTime() + trialDays * 24 * 60 * 60 * 1000
+      );
+      const created: PgClient = {
+        ...client,
+        passcode: generatedPasscode,
+        id: `pg${Date.now()}`,
+        joinedAt: now.toLocaleDateString("en-IN", {
+          day: "2-digit",
+          month: "short",
+          year: "numeric",
+        }),
+        planStartedAt: client.planStartedAt || now.toISOString(),
+        planExpiresAt: client.planExpiresAt || expiresAt.toISOString(),
+      };
+      db.pgClients.unshift(created);
+      writeDb(db);
+      return NextResponse.json({ ok: true, client: created, db });
+    }
+
+    if (action === "complete_profile") {
+      const { id, name, area, ownerName, beds, profile } = body as {
+        id: string;
+        name: string;
+        area: string;
+        ownerName: string;
+        beds: number;
+        profile: PgProfileDetails;
+      };
+      db.pgClients = db.pgClients.map((c) =>
+        c.id === id
+          ? {
+              ...c,
+              name: name.trim() || c.name,
+              area: area.trim() || c.area,
+              ownerName: ownerName.trim() || c.ownerName,
+              beds: Number(beds) || c.beds,
+              profileCompleted: true,
+              profile,
+            }
+          : c
+      );
+      writeDb(db);
+      return NextResponse.json({ ok: true, db });
+    }
+
+    if (action === "toggle_pg_bot") {
+      const { id } = body as { id: string };
+      db.pgClients = db.pgClients.map((c) =>
+        c.id === id
+          ? {
+              ...c,
+              botOnline: !c.botOnline,
+              status: !c.botOnline
+                ? c.monthlyFee > 0
+                  ? "active"
+                  : "trial"
+                : "paused",
+            }
+          : c
+      );
+      writeDb(db);
+      return NextResponse.json({ ok: true, db });
+    }
+
+    if (action === "add_room") {
+      const { number, floor, type, totalBeds, rentPerBed, prevMeter } =
+        body as {
+          number: string;
+          floor: string;
+          type: "AC" | "Non-AC";
+          totalBeds: number;
+          rentPerBed: number;
+          prevMeter: number;
+        };
+      db.rooms.push({
+        id: `r${Date.now()}`,
+        number: number.trim(),
+        floor: (floor || "").trim(),
+        type: type === "AC" ? "AC" : "Non-AC",
+        totalBeds: Number(totalBeds) || 2,
+        rentPerBed: Number(rentPerBed) || 7000,
+        prevMeter: Number(prevMeter) || 0,
+        currMeter: Number(prevMeter) || 0,
+      });
+      writeDb(db);
+      return NextResponse.json({ ok: true, db });
+    }
+
+    if (action === "edit_room") {
+      const { id, number, floor, type, totalBeds, rentPerBed } = body as {
+        id: string;
+        number: string;
+        floor: string;
+        type: "AC" | "Non-AC";
+        totalBeds: number;
+        rentPerBed: number;
+      };
+      const occupied = db.tenants.filter((t) => t.roomId === id).length;
+      const nextBeds = Math.max(occupied, Number(totalBeds) || 1);
+      db.rooms = db.rooms.map((r) =>
+        r.id === id
+          ? {
+              ...r,
+              number: number.trim() || r.number,
+              floor: floor.trim(),
+              type: type === "AC" ? "AC" : "Non-AC",
+              totalBeds: nextBeds,
+              rentPerBed: Number(rentPerBed) || r.rentPerBed,
+            }
+          : r
+      );
+      writeDb(db);
+      return NextResponse.json({ ok: true, db });
+    }
+
+    if (action === "add_tenant") {
+      const {
+        name,
+        phone,
+        roomId,
+        address,
+        aadhar,
+        fatherPhone,
+        emergencyPhone,
+        occupation,
+        depositAmount,
+        depositDate,
+        signatureDataUrl,
+      } = body as {
+        name: string;
+        phone: string;
+        roomId: string;
+        address?: string;
+        aadhar?: string;
+        fatherPhone?: string;
+        emergencyPhone?: string;
+        occupation?: string;
+        depositAmount?: number;
+        depositDate?: string;
+        signatureDataUrl?: string;
+      };
+      const room = db.rooms.find((r) => r.id === roomId);
+      if (!room) {
+        return NextResponse.json({ error: "Room not found" }, { status: 404 });
+      }
+      const existingInRoom = db.tenants.filter((t) => t.roomId === roomId).length;
+      if (existingInRoom >= room.totalBeds) {
+        return NextResponse.json(
+          { error: `Room ${room.number} is already full. Edit room to add more beds.` },
+          { status: 400 }
+        );
+      }
+      const bedLetter = String.fromCharCode(65 + existingInRoom);
+      db.tenants.push({
+        id: `t${Date.now()}`,
+        name: name.trim(),
+        phone: phone.trim(),
+        roomId: room.id,
+        roomNumber: room.number,
+        bedLabel: `Bed ${bedLetter}`,
+        monthlyRent: room.rentPerBed,
+        address: address?.trim() || "",
+        aadhar: aadhar?.trim() || "",
+        fatherPhone: fatherPhone?.trim() || "",
+        emergencyPhone: emergencyPhone?.trim() || "",
+        occupation: occupation?.trim() || "",
+        depositAmount: Number(depositAmount) || 0,
+        depositDate: depositDate || "",
+        signatureDataUrl: signatureDataUrl || "",
+        breakfast: "pending",
+        lunch: "pending",
+        dinner: "pending",
+        guestPlates: 0,
+        lastReplyAt: "Not yet",
+        billStatus: "pending",
+      });
+      writeDb(db);
+      return NextResponse.json({ ok: true, db });
+    }
+
+    if (action === "update_tenant") {
+      const {
+        id,
+        name,
+        phone,
+        address,
+        aadhar,
+        fatherPhone,
+        emergencyPhone,
+        occupation,
+        depositAmount,
+        depositDate,
+        signatureDataUrl,
+      } = body as {
+        id: string;
+        name: string;
+        phone: string;
+        address?: string;
+        aadhar?: string;
+        fatherPhone?: string;
+        emergencyPhone?: string;
+        occupation?: string;
+        depositAmount?: number;
+        depositDate?: string;
+        signatureDataUrl?: string;
+      };
+      db.tenants = db.tenants.map((t) =>
+        t.id === id
+          ? {
+              ...t,
+              name: name.trim() || t.name,
+              phone: phone.trim() || t.phone,
+              address: address?.trim() ?? t.address,
+              aadhar: aadhar?.trim() ?? t.aadhar,
+              fatherPhone: fatherPhone?.trim() ?? t.fatherPhone,
+              emergencyPhone: emergencyPhone?.trim() ?? t.emergencyPhone,
+              occupation: occupation?.trim() ?? t.occupation,
+              depositAmount:
+                depositAmount !== undefined
+                  ? Number(depositAmount) || 0
+                  : t.depositAmount,
+              depositDate: depositDate ?? t.depositDate,
+              signatureDataUrl: signatureDataUrl || t.signatureDataUrl,
+            }
+          : t
+      );
+      writeDb(db);
+      return NextResponse.json({ ok: true, db });
+    }
+
+    if (action === "remove_tenant") {
+      const { tenantId } = body as { tenantId: string };
+      db.tenants = db.tenants.filter((t) => t.id !== tenantId);
+      writeDb(db);
+      return NextResponse.json({ ok: true, db });
+    }
+
+    if (action === "update_menu") {
+      const { day, meal, value } = body as {
+        day: string;
+        meal: MealType;
+        value: string;
+      };
+      const mealKey = meal.toLowerCase() as "breakfast" | "lunch" | "dinner";
+      db.weeklyMenu = db.weeklyMenu.map((m) =>
+        m.day === day ? { ...m, [mealKey]: value } : m
+      );
+      writeDb(db);
+      return NextResponse.json({ ok: true, db });
+    }
+
+    if (action === "add_quick_dish") {
+      const { meal, dish } = body as { meal: MealType; dish: string };
+      const clean = dish.trim();
+      if (clean && !db.quickDishes[meal].includes(clean)) {
+        db.quickDishes[meal].push(clean);
+        writeDb(db);
+      }
+      return NextResponse.json({ ok: true, db });
+    }
+
+    if (action === "remove_quick_dish") {
+      const { meal, dish } = body as { meal: MealType; dish: string };
+      db.quickDishes[meal] = db.quickDishes[meal].filter((d) => d !== dish);
+      writeDb(db);
+      return NextResponse.json({ ok: true, db });
+    }
+
+    if (action === "update_meal_timing") {
+      const { meal, enabled, time } = body as {
+        meal: MealType;
+        enabled: boolean;
+        time: string;
+      };
+      db.mealTimings[meal] = { enabled, time };
+      writeDb(db);
+      return NextResponse.json({ ok: true, db });
+    }
+
+    if (action === "update_meter") {
+      const { roomId, prevMeter, currMeter } = body as {
+        roomId: string;
+        prevMeter?: number;
+        currMeter: number;
+      };
+      db.rooms = db.rooms.map((r) =>
+        r.id === roomId
+          ? {
+              ...r,
+              prevMeter:
+                prevMeter !== undefined ? Number(prevMeter) || 0 : r.prevMeter,
+              currMeter: Number(currMeter) || 0,
+            }
+          : r
+      );
+      writeDb(db);
+      return NextResponse.json({ ok: true, db });
+    }
+
+    if (action === "mark_paid") {
+      const { tenantId, elecRate = 8, guestPlateRate = 80 } = body as {
+        tenantId: string;
+        elecRate?: number;
+        guestPlateRate?: number;
+      };
+      const target = db.tenants.find((t) => t.id === tenantId);
+      if (!target) {
+        return NextResponse.json({ error: "Tenant not found" }, { status: 404 });
+      }
+      const nextStatus = target.billStatus === "paid" ? "pending" : "paid";
+      db.tenants = db.tenants.map((t) =>
+        t.id === tenantId ? { ...t, billStatus: nextStatus } : t
+      );
+
+      const now = new Date();
+      const monthLabel = now.toLocaleDateString("en-IN", {
+        month: "short",
+        year: "numeric",
+      });
+
+      if (nextStatus === "paid") {
+        const room = db.rooms.find((r) => r.id === target.roomId);
+        const occupants = Math.max(
+          1,
+          db.tenants.filter((t) => t.roomId === target.roomId).length
+        );
+        const units = room
+          ? Math.max(0, room.currMeter - room.prevMeter)
+          : 0;
+        const elecAmount = Math.round((units * elecRate) / occupants);
+        const guestAmount = target.guestPlates * guestPlateRate;
+        const totalAmount = target.monthlyRent + elecAmount + guestAmount;
+        const paidAtDisplay = now.toLocaleString("en-IN", {
+          day: "2-digit",
+          month: "short",
+          year: "numeric",
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12: true,
+        });
+
+        db.paymentHistory.unshift({
+          id: `pay${Date.now()}`,
+          tenantId: target.id,
+          tenantName: target.name,
+          roomNumber: target.roomNumber,
+          monthLabel,
+          rentAmount: target.monthlyRent,
+          elecAmount,
+          guestAmount,
+          totalAmount,
+          paidAtDisplay,
+        });
+      } else {
+        // Undo latest payment for this tenant in current month
+        const idx = db.paymentHistory.findIndex(
+          (p) => p.tenantId === tenantId && p.monthLabel === monthLabel
+        );
+        if (idx >= 0) {
+          db.paymentHistory.splice(idx, 1);
+        }
+      }
+
+      writeDb(db);
+      return NextResponse.json({ ok: true, db });
+    }
+
+    if (action === "send_bill") {
+      const { tenantId } = body as { tenantId: string };
+      db.tenants = db.tenants.map((t) =>
+        t.id === tenantId ? { ...t, billStatus: "sent" } : t
+      );
+      writeDb(db);
+      return NextResponse.json({ ok: true, db });
+    }
+
+    if (action === "send_all_bills") {
+      db.tenants = db.tenants.map((t) =>
+        t.billStatus === "pending" ? { ...t, billStatus: "sent" } : t
+      );
+      writeDb(db);
+      return NextResponse.json({ ok: true, db });
+    }
+
+    if (action === "simulate_response") {
+      const { tenantId, meal, status, addGuest } = body as {
+        tenantId: string;
+        meal: MealType;
+        status: MealResponseStatus;
+        addGuest?: boolean;
+      };
+      const mealKey = meal.toLowerCase() as "breakfast" | "lunch" | "dinner";
+      db.tenants = db.tenants.map((t) =>
+        t.id === tenantId
+          ? {
+              ...t,
+              [mealKey]: status,
+              guestPlates: addGuest ? t.guestPlates + 1 : t.guestPlates,
+              lastReplyAt: "Just now",
+            }
+          : t
+      );
+      writeDb(db);
+      return NextResponse.json({ ok: true, db });
+    }
+
+    if (action === "add_chef") {
+      const { name, phone, role } = body as {
+        name: string;
+        phone: string;
+        role?: ChefMember["role"];
+      };
+      const chef: ChefMember = {
+        id: `chef${Date.now()}`,
+        name: String(name || "").trim(),
+        phone: String(phone || "").trim(),
+        role: role || "All Meals",
+        active: true,
+      };
+      db.chefs.push(chef);
+      writeDb(db);
+      return NextResponse.json({ ok: true, chef, db });
+    }
+
+    if (action === "toggle_chef") {
+      const { id } = body as { id: string };
+      db.chefs = db.chefs.map((c) =>
+        c.id === id ? { ...c, active: !c.active } : c
+      );
+      writeDb(db);
+      return NextResponse.json({ ok: true, db });
+    }
+
+    if (action === "delete_chef") {
+      const { id } = body as { id: string };
+      db.chefs = db.chefs.filter((c) => c.id !== id);
+      writeDb(db);
+      return NextResponse.json({ ok: true, db });
+    }
+
+    if (action === "update_chef_settings") {
+      const { chefAutoSend, chefCutoffTime, chefMessageTemplate } = body as {
+        chefAutoSend?: boolean;
+        chefCutoffTime?: string;
+        chefMessageTemplate?: string;
+      };
+      if (typeof chefAutoSend === "boolean") db.chefAutoSend = chefAutoSend;
+      if (typeof chefCutoffTime === "string" && chefCutoffTime) {
+        db.chefCutoffTime = chefCutoffTime;
+      }
+      if (typeof chefMessageTemplate === "string") {
+        db.chefMessageTemplate = chefMessageTemplate;
+      }
+      writeDb(db);
+      return NextResponse.json({ ok: true, db });
+    }
+
+    if (action === "set_pg_status") {
+      const { id, status } = body as {
+        id: string;
+        status: "active" | "trial" | "pending" | "paused" | "rejected";
+      };
+      db.pgClients = db.pgClients.map((c) =>
+        c.id === id
+          ? {
+              ...c,
+              status,
+              botOnline: status === "active" || status === "trial",
+            }
+          : c
+      );
+      writeDb(db);
+      return NextResponse.json({ ok: true, db });
+    }
+
+    if (action === "update_plans") {
+      const { plans, reset } = body as {
+        plans?: SubscriptionPlan[];
+        reset?: boolean;
+      };
+      db.plans = reset
+        ? structuredClone(DEFAULT_PLANS)
+        : Array.isArray(plans) && plans.length > 0
+          ? plans
+          : db.plans;
+      writeDb(db);
+      return NextResponse.json({ ok: true, db });
+    }
+
+    if (action === "request_subscription") {
+      const { pgId, planId, pgCount = 1, utrOrNote = "" } = body as {
+        pgId: string;
+        planId: string;
+        pgCount?: number;
+        utrOrNote?: string;
+      };
+      const pg = db.pgClients.find((c) => c.id === pgId);
+      const plan = db.plans.find((p) => p.id === planId);
+      if (!pg || !plan) {
+        return NextResponse.json(
+          { error: "PG or plan not found" },
+          { status: 404 }
+        );
+      }
+      const alreadyPending = db.subscriptionRequests.some(
+        (r) => r.pgId === pgId && r.status === "pending"
+      );
+      if (alreadyPending) {
+        return NextResponse.json(
+          { error: "A subscription request is already pending admin approval." },
+          { status: 400 }
+        );
+      }
+      const count = plan.id === "multi-pg" ? Math.max(2, Number(pgCount) || 2) : 1;
+      const amount = plan.priceMonthly * count;
+      const reqItem = {
+        id: `subreq${Date.now()}`,
+        pgId: pg.id,
+        pgName: pg.name,
+        ownerName: pg.ownerName,
+        ownerPhone: pg.ownerPhone,
+        planId: plan.id,
+        planName: plan.name,
+        pgCount: count,
+        amount,
+        utrOrNote: String(utrOrNote || "").trim() || undefined,
+        status: "pending" as const,
+        requestedAt: new Date().toISOString(),
+      };
+      db.subscriptionRequests.unshift(reqItem);
+      writeDb(db);
+      return NextResponse.json({ ok: true, request: reqItem, db });
+    }
+
+    if (action === "review_subscription_request") {
+      const { requestId, decision, reviewNote = "" } = body as {
+        requestId: string;
+        decision: "approved" | "rejected";
+        reviewNote?: string;
+      };
+      const target = db.subscriptionRequests.find((r) => r.id === requestId);
+      if (!target) {
+        return NextResponse.json(
+          { error: "Subscription request not found" },
+          { status: 404 }
+        );
+      }
+      const now = new Date();
+      const reviewedAt = now.toISOString();
+      db.subscriptionRequests = db.subscriptionRequests.map((r) =>
+        r.id === requestId
+          ? {
+              ...r,
+              status: decision,
+              reviewedAt,
+              reviewNote: String(reviewNote || "").trim() || undefined,
+            }
+          : r
+      );
+
+      if (decision === "approved") {
+        const expiresAt = new Date(
+          now.getTime() + 30 * 24 * 60 * 60 * 1000
+        ).toISOString();
+        const label =
+          target.pgCount > 1
+            ? `${target.planName} (${target.pgCount} PGs) ₹${target.amount}`
+            : `${target.planName} ₹${target.amount}`;
+        db.pgClients = db.pgClients.map((c) =>
+          c.id === target.pgId
+            ? {
+                ...c,
+                status: "active",
+                botOnline: true,
+                planId: target.planId,
+                plan: label,
+                monthlyFee: target.amount,
+                planStartedAt: reviewedAt,
+                planExpiresAt: expiresAt,
+                expiryReminderSentFor: undefined,
+              }
+            : c
+        );
+      }
+
+      writeDb(db);
+      return NextResponse.json({ ok: true, db });
+    }
+
+    if (action === "clear_notice") {
+      const { tenantId } = body as { tenantId: string };
+      db.tenants = db.tenants.map((t) =>
+        t.id === tenantId
+          ? {
+              ...t,
+              noticeStatus: "none",
+              noticeDate: undefined,
+              vacatingDate: undefined,
+              noticeReason: undefined,
+            }
+          : t
+      );
+      writeDb(db);
+      return NextResponse.json({ ok: true, db });
+    }
+
+    if (action === "import_rooms_csv") {
+      const { rows } = body as {
+        rows: {
+          roomNumber: string;
+          floor?: string;
+          type?: string;
+          totalBeds?: number;
+          rentPerBed?: number;
+          prevMeter?: number;
+          tenantName?: string;
+          tenantPhone?: string;
+          depositAmount?: number;
+          occupation?: string;
+        }[];
+      };
+      if (!Array.isArray(rows) || rows.length === 0) {
+        return NextResponse.json(
+          { error: "No valid rows found in CSV." },
+          { status: 400 }
+        );
+      }
+
+      let roomsAdded = 0;
+      let tenantsAdded = 0;
+      let skipped = 0;
+      const baseTs = Date.now();
+
+      rows.forEach((raw, idx) => {
+        const roomNo = String(raw.roomNumber || "").trim();
+        if (!roomNo) {
+          skipped += 1;
+          return;
+        }
+
+        let room = db.rooms.find(
+          (r) => r.number.trim().toLowerCase() === roomNo.toLowerCase()
+        );
+
+        if (!room) {
+          const isNonAc = String(raw.type || "")
+            .toLowerCase()
+            .includes("non");
+          const prevM = Number(raw.prevMeter) || 0;
+          room = {
+            id: `r${baseTs}_${idx}`,
+            number: roomNo,
+            floor: String(raw.floor || "").trim(),
+            type: isNonAc ? "Non-AC" : "AC",
+            totalBeds: Math.max(1, Number(raw.totalBeds) || 2),
+            rentPerBed: Math.max(0, Number(raw.rentPerBed) || 7000),
+            prevMeter: prevM,
+            currMeter: prevM,
+          };
+          db.rooms.push(room);
+          roomsAdded += 1;
+        }
+
+        const tName = String(raw.tenantName || "").trim();
+        const tPhone = String(raw.tenantPhone || "").trim();
+        if (tName && tPhone) {
+          const inRoom = db.tenants.filter((t) => t.roomId === room!.id);
+          const normPhone = tPhone.replace(/\D/g, "").slice(-10);
+          const duplicate = inRoom.some(
+            (t) => t.phone.replace(/\D/g, "").slice(-10) === normPhone
+          );
+          if (duplicate || inRoom.length >= room.totalBeds) {
+            skipped += 1;
+            return;
+          }
+          const bedLetter = String.fromCharCode(65 + inRoom.length);
+          db.tenants.push({
+            id: `t${baseTs}_${idx}`,
+            name: tName,
+            phone: tPhone,
+            roomId: room.id,
+            roomNumber: room.number,
+            bedLabel: `Bed ${bedLetter}`,
+            monthlyRent: room.rentPerBed,
+            address: "",
+            aadhar: "",
+            fatherPhone: "",
+            emergencyPhone: "",
+            occupation: String(raw.occupation || "").trim(),
+            depositAmount: Number(raw.depositAmount) || 0,
+            depositDate: "",
+            signatureDataUrl: "",
+            breakfast: "pending",
+            lunch: "pending",
+            dinner: "pending",
+            guestPlates: 0,
+            lastReplyAt: "Not yet",
+            billStatus: "pending",
+          });
+          tenantsAdded += 1;
+        }
+      });
+
+      writeDb(db);
+      return NextResponse.json({
+        ok: true,
+        roomsAdded,
+        tenantsAdded,
+        skipped,
+        db,
+      });
+    }
+
+    return NextResponse.json({ error: "Unknown action" }, { status: 400 });
+  } catch (err) {
+    return NextResponse.json(
+      { error: String((err as Error)?.message || err) },
+      { status: 500 }
+    );
+  }
+}
