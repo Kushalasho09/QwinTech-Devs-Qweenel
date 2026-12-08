@@ -25,6 +25,13 @@ const CATEGORIES = [
   "Other",
 ];
 
+interface TenantOption {
+  id: string;
+  name: string;
+  phone: string;
+  roomNumber: string;
+}
+
 function ComplaintFormContent() {
   const params = useParams<{ pgId: string }>();
   const pgId = params?.pgId || "";
@@ -33,10 +40,12 @@ function ComplaintFormContent() {
   const [error, setError] = React.useState<string | null>(null);
   const [pgName, setPgName] = React.useState("Qweenel PG");
   const [rooms, setRooms] = React.useState<string[]>([]);
+  const [tenants, setTenants] = React.useState<TenantOption[]>([]);
 
-  const [tenantName, setTenantName] = React.useState("");
-  const [tenantPhone, setTenantPhone] = React.useState("+91 ");
   const [roomNumber, setRoomNumber] = React.useState("");
+  const [selectedTenantKey, setSelectedTenantKey] = React.useState("__other__");
+  const [manualName, setManualName] = React.useState("");
+  const [tenantPhone, setTenantPhone] = React.useState("+91 ");
   const [category, setCategory] = React.useState(CATEGORIES[0]);
   const [description, setDescription] = React.useState("");
   const [photoDataUrl, setPhotoDataUrl] = React.useState("");
@@ -59,9 +68,30 @@ function ComplaintFormContent() {
           setError(data.error || "Complaint link is invalid.");
         } else {
           setPgName(data.pgName || "Qweenel PG");
-          if (Array.isArray(data.rooms)) {
-            setRooms(data.rooms);
-            if (data.rooms.length > 0) setRoomNumber(data.rooms[0]);
+          const loadedRooms: string[] = Array.isArray(data.rooms)
+            ? data.rooms
+            : [];
+          const loadedTenants: TenantOption[] = Array.isArray(data.tenants)
+            ? data.tenants
+            : [];
+          setRooms(loadedRooms);
+          setTenants(loadedTenants);
+          if (loadedRooms.length > 0) {
+            const firstRoom = loadedRooms[0];
+            setRoomNumber(firstRoom);
+            const firstMatch = loadedTenants.find(
+              (t) => t.roomNumber === firstRoom
+            );
+            if (firstMatch) {
+              setSelectedTenantKey(firstMatch.id);
+              setTenantPhone(
+                firstMatch.phone
+                  ? formatIndianPhoneInput(firstMatch.phone)
+                  : "+91 "
+              );
+            } else {
+              setSelectedTenantKey("__other__");
+            }
           }
         }
       } catch {
@@ -74,6 +104,42 @@ function ComplaintFormContent() {
       active = false;
     };
   }, [pgId]);
+
+  const roomTenants = React.useMemo(
+    () => tenants.filter((t) => t.roomNumber === roomNumber),
+    [tenants, roomNumber]
+  );
+
+  const isOtherSelected = selectedTenantKey === "__other__";
+
+  const handleRoomChange = (nextRoom: string) => {
+    setRoomNumber(nextRoom);
+    const list = tenants.filter((t) => t.roomNumber === nextRoom);
+    if (list.length > 0) {
+      setSelectedTenantKey(list[0].id);
+      setTenantPhone(
+        list[0].phone ? formatIndianPhoneInput(list[0].phone) : "+91 "
+      );
+    } else {
+      setSelectedTenantKey("__other__");
+      setTenantPhone("+91 ");
+    }
+  };
+
+  const handleTenantChange = (val: string) => {
+    setSelectedTenantKey(val);
+    if (val === "__other__") {
+      setManualName("");
+      setTenantPhone("+91 ");
+    } else {
+      const found = tenants.find((t) => t.id === val);
+      if (found) {
+        setTenantPhone(
+          found.phone ? formatIndianPhoneInput(found.phone) : "+91 "
+        );
+      }
+    }
+  };
 
   const handlePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -90,6 +156,17 @@ function ComplaintFormContent() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const selectedTenant = tenants.find((t) => t.id === selectedTenantKey);
+    const finalName = isOtherSelected
+      ? manualName.trim()
+      : selectedTenant?.name || "";
+    const finalRoom = isOtherSelected ? "Other" : roomNumber;
+
+    if (!finalName) {
+      setError("Please enter your name.");
+      return;
+    }
+
     setSubmitting(true);
     setError(null);
     try {
@@ -98,9 +175,9 @@ function ComplaintFormContent() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           pgId,
-          tenantName,
+          tenantName: finalName,
           tenantPhone,
-          roomNumber,
+          roomNumber: finalRoom,
           category,
           description,
           photoDataUrl,
@@ -184,34 +261,15 @@ function ComplaintFormContent() {
           <form onSubmit={handleSubmit} className="mt-5 space-y-4">
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="grid gap-1 text-xs font-medium text-muted-foreground">
-                Your Name
-                <Input
-                  required
-                  value={tenantName}
-                  onChange={(e) => setTenantName(e.target.value)}
-                  placeholder="e.g. Rahul Sharma"
-                />
-              </label>
-
-              <label className="grid gap-1 text-xs font-medium text-muted-foreground">
-                WhatsApp Number
-                <Input
-                  value={tenantPhone}
-                  onChange={(e) =>
-                    setTenantPhone(formatIndianPhoneInput(e.target.value))
-                  }
-                  className="font-mono"
-                />
-              </label>
-            </div>
-
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="grid gap-1 text-xs font-medium text-muted-foreground">
                 Room Number
                 {rooms.length > 0 ? (
                   <Select
                     value={roomNumber}
-                    onChange={(e) => setRoomNumber(e.target.value)}
+                    disabled={isOtherSelected}
+                    onChange={(e) => handleRoomChange(e.target.value)}
+                    className={
+                      isOtherSelected ? "cursor-not-allowed opacity-60" : ""
+                    }
                   >
                     {rooms.map((r) => (
                       <option key={r} value={r}>
@@ -221,12 +279,53 @@ function ComplaintFormContent() {
                   </Select>
                 ) : (
                   <Input
-                    required
+                    required={!isOtherSelected}
+                    disabled={isOtherSelected}
                     value={roomNumber}
                     onChange={(e) => setRoomNumber(e.target.value)}
                     placeholder="e.g. A1 or 102"
                   />
                 )}
+              </label>
+
+              <label className="grid gap-1 text-xs font-medium text-muted-foreground">
+                Select Your Name
+                <Select
+                  value={selectedTenantKey}
+                  onChange={(e) => handleTenantChange(e.target.value)}
+                >
+                  {roomTenants.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                  <option value="__other__">Other (Enter manually)</option>
+                </Select>
+              </label>
+            </div>
+
+            {isOtherSelected && (
+              <label className="grid gap-1 text-xs font-medium text-muted-foreground">
+                Enter Your Name
+                <Input
+                  required
+                  value={manualName}
+                  onChange={(e) => setManualName(e.target.value)}
+                  placeholder="Type your full name"
+                />
+              </label>
+            )}
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="grid gap-1 text-xs font-medium text-muted-foreground">
+                WhatsApp Number
+                <Input
+                  value={tenantPhone}
+                  onChange={(e) =>
+                    setTenantPhone(formatIndianPhoneInput(e.target.value))
+                  }
+                  className="font-mono"
+                />
               </label>
 
               <label className="grid gap-1 text-xs font-medium text-muted-foreground">

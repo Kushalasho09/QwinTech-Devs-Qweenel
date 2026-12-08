@@ -17,6 +17,12 @@ export async function GET(req: Request) {
     pgId: pg.id,
     pgName: pg.name,
     rooms: db.rooms.map((r) => r.number),
+    tenants: db.tenants.map((t) => ({
+      id: t.id,
+      name: t.name,
+      phone: t.phone,
+      roomNumber: t.roomNumber,
+    })),
   });
 }
 
