@@ -158,7 +158,7 @@ export const DEFAULT_PLANS: SubscriptionPlan[] = [
     name: "Starter",
     tagline: "1 PG Building · Up to 20 Beds",
     priceMonthly: 699,
-    billingNote: "per month · 14-day free trial (1 PG max)",
+    billingNote: "per month · 7-day free trial (1 PG max)",
     badge: "Max 20 Beds",
     highlighted: false,
     features: [
@@ -243,8 +243,31 @@ export function readDb(): QwinBotDb {
     }
     const raw = fs.readFileSync(DB_PATH, "utf-8");
     const parsed = JSON.parse(raw) as Partial<QwinBotDb>;
-    return {
-      pgClients: Array.isArray(parsed.pgClients) ? parsed.pgClients : [],
+    const nowMs = Date.now();
+    let promoted = false;
+    const pgClients = (Array.isArray(parsed.pgClients) ? parsed.pgClients : []).map(
+      (c) => {
+        if (c.scheduledPlan && new Date(c.scheduledPlan.startsAt).getTime() <= nowMs) {
+          promoted = true;
+          const sp = c.scheduledPlan;
+          return {
+            ...c,
+            status: "active" as const,
+            botOnline: true,
+            planId: sp.planId,
+            plan: sp.planLabel,
+            monthlyFee: sp.monthlyFee,
+            planStartedAt: sp.startsAt,
+            planExpiresAt: sp.expiresAt,
+            scheduledPlan: undefined,
+            expiryReminderSentFor: undefined,
+          };
+        }
+        return c;
+      }
+    );
+    const result: QwinBotDb = {
+      pgClients,
       rooms: Array.isArray(parsed.rooms) ? parsed.rooms : [],
       tenants: Array.isArray(parsed.tenants) ? parsed.tenants : [],
       weeklyMenu:
@@ -288,6 +311,10 @@ export function readDb(): QwinBotDb {
           ? parsed.chefMessageTemplate
           : "",
     };
+    if (promoted) {
+      fs.writeFileSync(DB_PATH, JSON.stringify(result, null, 2));
+    }
+    return result;
   } catch {
     return structuredClone(INITIAL_EMPTY_DB);
   }

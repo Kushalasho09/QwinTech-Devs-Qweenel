@@ -54,7 +54,7 @@ function getClientDaysLeft(client: PgClient): {
   } else {
     const joined = new Date(client.joinedAt);
     const base = Number.isNaN(joined.getTime()) ? new Date() : joined;
-    const days = client.status === "active" ? 30 : 14;
+    const days = client.status === "active" ? 30 : 7;
     expiry = new Date(base.getTime() + days * 24 * 60 * 60 * 1000);
   }
   const daysLeft = Math.ceil(
@@ -537,7 +537,7 @@ export function ApprovalsView({
                 variant="outline"
                 onClick={async () => {
                   await onSimulateExpiry(simPgId, "trial");
-                  setSimNote("Reset to 14-day Free Trial — Buy Plan enabled!");
+                  setSimNote("Reset to 7-day Free Trial — Buy Plan enabled!");
                 }}
               >
                 Reset to Free Trial

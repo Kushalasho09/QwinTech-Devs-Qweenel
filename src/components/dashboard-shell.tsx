@@ -648,6 +648,12 @@ export function DashboardShell() {
   const activePgName = matchedPg?.name || "No PG Linked Yet";
   const activePgArea = matchedPg?.area || "Onboard via /onboard";
   const isProfileLocked = Boolean(matchedPg && !matchedPg.profileCompleted);
+  const isStarterPlan = Boolean(
+    matchedPg &&
+      matchedPg.status === "active" &&
+      (matchedPg.planId === "starter" ||
+        matchedPg.plan?.toLowerCase().includes("starter"))
+  );
 
   React.useEffect(() => {
     if (isProfileLocked && ownerTab !== "profile") {
@@ -1104,6 +1110,7 @@ export function DashboardShell() {
                         todayMenu={todayMenu}
                         chefs={chefs}
                         staff={staff}
+                        isStarterPlan={isStarterPlan}
                         chefAutoSend={chefAutoSend}
                         chefCutoffTime={chefCutoffTime}
                         chefMessageTemplate={chefMessageTemplate}
@@ -1128,6 +1135,7 @@ export function DashboardShell() {
                         tenants={filteredTenants}
                         pgName={activePgName}
                         rentDueDay={matchedPg?.profile?.rentDueDay ?? 8}
+                        isStarterPlan={isStarterPlan}
                         onAddRoom={handleAddRoom}
                         onEditRoom={handleEditRoom}
                         onAddTenant={handleAddTenant}
@@ -1214,6 +1222,7 @@ export function DashboardShell() {
                         pgName={activePgName}
                         complaints={complaints}
                         staff={staff}
+                        isStarterPlan={isStarterPlan}
                         onUpdateStatus={(id, status, assignment) =>
                           mutateStore("update_complaint_status", {
                             id,
@@ -1227,7 +1236,10 @@ export function DashboardShell() {
                       />
                     )}
                     {ownerTab === "bot" && (
-                      <BotView ownerPhone={matchedPg?.ownerPhone} />
+                      <BotView
+                        ownerPhone={matchedPg?.ownerPhone}
+                        isStarterPlan={isStarterPlan}
+                      />
                     )}
                     {ownerTab === "subscription" && (
                       <OwnerSubscriptionView
@@ -1253,6 +1265,7 @@ export function DashboardShell() {
                       <ProfileView
                         pg={matchedPg}
                         isLocked={isProfileLocked}
+                        isStarterPlan={isStarterPlan}
                         onSaveProfile={handleSaveProfile}
                       />
                     )}

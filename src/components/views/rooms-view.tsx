@@ -147,6 +147,7 @@ interface RoomsViewProps {
   tenants: Tenant[];
   pgName: string;
   rentDueDay?: number;
+  isStarterPlan?: boolean;
   onAddRoom: (room: {
     number: string;
     floor: string;
@@ -176,6 +177,7 @@ export function RoomsView({
   tenants,
   pgName,
   rentDueDay = 8,
+  isStarterPlan = false,
   onAddRoom,
   onEditRoom,
   onAddTenant,
@@ -506,21 +508,33 @@ export function RoomsView({
               </>
             )}
           </Button>
+          {!isStarterPlan && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setCsvError("");
+                setCsvResult("");
+                setShowCsvModal(true);
+              }}
+            >
+              <Upload className="h-3.5 w-3.5" />
+              Import CSV
+            </Button>
+          )}
           <Button
             size="sm"
             variant="outline"
-            onClick={() => {
-              setCsvError("");
-              setCsvResult("");
-              setShowCsvModal(true);
-            }}
+            disabled={
+              isStarterPlan &&
+              rooms.reduce((s, r) => s + r.totalBeds, 0) >= 20
+            }
+            onClick={openAddRoom}
           >
-            <Upload className="h-3.5 w-3.5" />
-            Import CSV
-          </Button>
-          <Button size="sm" variant="outline" onClick={openAddRoom}>
             <Plus className="h-3.5 w-3.5" />
-            Add Room
+            {isStarterPlan && rooms.reduce((s, r) => s + r.totalBeds, 0) >= 20
+              ? "20-Bed Starter Limit"
+              : "Add Room"}
           </Button>
           <Button
             size="sm"

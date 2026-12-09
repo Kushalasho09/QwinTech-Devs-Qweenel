@@ -27,7 +27,7 @@ export async function POST(req: Request) {
         client.passcode?.trim() ||
         `QB-${Math.floor(1000 + Math.random() * 9000)}`;
       const now = new Date();
-      const trialDays = client.status === "active" ? 30 : 14;
+      const trialDays = client.status === "active" ? 30 : 7;
       const expiresAt = new Date(
         now.getTime() + trialDays * 24 * 60 * 60 * 1000
       );
@@ -699,7 +699,7 @@ export async function POST(req: Request) {
           ? new Date(now.getTime() - 1 * 24 * 60 * 60 * 1000)
           : mode === "expiring_1d"
             ? new Date(now.getTime() + 1 * 24 * 60 * 60 * 1000)
-            : new Date(now.getTime() + 14 * 24 * 60 * 60 * 1000);
+            : new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
 
       db.pgClients = db.pgClients.map((c) => {
         if (c.id !== pgId) return c;
@@ -713,6 +713,7 @@ export async function POST(req: Request) {
             botOnline: true,
             planStartedAt: now.toISOString(),
             planExpiresAt: targetExpiry.toISOString(),
+            scheduledPlan: undefined,
             expiryReminderSentFor: undefined,
           };
         }
@@ -755,28 +756,59 @@ export async function POST(req: Request) {
       );
 
       if (decision === "approved") {
-        const expiresAt = new Date(
-          now.getTime() + 30 * 24 * 60 * 60 * 1000
-        ).toISOString();
         const label =
           target.pgCount > 1
             ? `${target.planName} (${target.pgCount} PGs) ₹${target.amount}`
             : `${target.planName} ₹${target.amount}`;
-        db.pgClients = db.pgClients.map((c) =>
-          c.id === target.pgId
-            ? {
-                ...c,
-                status: "active",
-                botOnline: true,
+
+        db.pgClients = db.pgClients.map((c) => {
+          if (c.id !== target.pgId) return c;
+          let trialEnd = c.planExpiresAt ? new Date(c.planExpiresAt) : null;
+          if (!trialEnd || Number.isNaN(trialEnd.getTime())) {
+            const joined = new Date(c.joinedAt);
+            const base = Number.isNaN(joined.getTime()) ? now : joined;
+            trialEnd = new Date(base.getTime() + 7 * 24 * 60 * 60 * 1000);
+          }
+          const inActiveTrial =
+            (c.status === "trial" || c.plan === "Trial") &&
+            trialEnd.getTime() > now.getTime();
+
+          if (inActiveTrial) {
+            const scheduledExpires = new Date(
+              trialEnd.getTime() + 30 * 24 * 60 * 60 * 1000
+            ).toISOString();
+            return {
+              ...c,
+              status: "trial",
+              botOnline: true,
+              planExpiresAt: trialEnd.toISOString(),
+              scheduledPlan: {
                 planId: target.planId,
-                plan: label,
+                planName: target.planName,
+                planLabel: label,
                 monthlyFee: target.amount,
-                planStartedAt: reviewedAt,
-                planExpiresAt: expiresAt,
-                expiryReminderSentFor: undefined,
-              }
-            : c
-        );
+                startsAt: trialEnd.toISOString(),
+                expiresAt: scheduledExpires,
+              },
+            };
+          }
+
+          const expiresAt = new Date(
+            now.getTime() + 30 * 24 * 60 * 60 * 1000
+          ).toISOString();
+          return {
+            ...c,
+            status: "active",
+            botOnline: true,
+            planId: target.planId,
+            plan: label,
+            monthlyFee: target.amount,
+            planStartedAt: reviewedAt,
+            planExpiresAt: expiresAt,
+            scheduledPlan: undefined,
+            expiryReminderSentFor: undefined,
+          };
+        });
       }
 
       writeDb(db);

@@ -64,7 +64,7 @@ function getExpiryInfo(pg?: PgClient) {
   } else {
     const joined = new Date(pg.joinedAt);
     const base = Number.isNaN(joined.getTime()) ? new Date() : joined;
-    const days = pg.status === "active" ? 30 : 14;
+    const days = pg.status === "active" ? 30 : 7;
     expiry = new Date(base.getTime() + days * 24 * 60 * 60 * 1000);
   }
   const daysLeft = Math.ceil(
@@ -126,7 +126,10 @@ export function OwnerSubscriptionView({
   const hasActivePaidPlan = Boolean(
     pg && pg.status === "active" && !isTrialPlan && !isExpired
   );
-  const isButtonsDisabled = Boolean(hasActivePaidPlan || pendingReq || !pg);
+  const scheduledPlan = pg?.scheduledPlan;
+  const isButtonsDisabled = Boolean(
+    hasActivePaidPlan || pendingReq || scheduledPlan || !pg
+  );
 
   const selectedPlan =
     plans.find((p) => p.id === selectedPlanId) || plans[0] || null;
@@ -228,7 +231,7 @@ export function OwnerSubscriptionView({
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-base font-semibold">
-                  {pg?.plan || "14-Day Free Trial"}
+                  {pg?.plan === "Trial" ? "7-Day Free Trial" : pg?.plan || "7-Day Free Trial"}
                 </span>
                 {pg?.monthlyFee ? (
                   <span className="font-mono text-xs text-muted-foreground">
@@ -254,6 +257,34 @@ export function OwnerSubscriptionView({
           )}
         </CardContent>
       </Card>
+
+      {/* Scheduled Plan After Trial Banner */}
+      {scheduledPlan && (
+        <Card className="border border-[var(--fy-mark)]/30 bg-[var(--fy-soft)]/50">
+          <CardContent className="flex items-start gap-3 p-4">
+            <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-[var(--fy-mark)]" />
+            <div className="text-sm">
+              <p className="font-semibold text-foreground">
+                {scheduledPlan.planLabel} Approved &amp; Scheduled
+              </p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Once your 7-day free trial ends on{" "}
+                <span className="font-semibold text-foreground">
+                  {new Date(scheduledPlan.startsAt).toLocaleDateString(
+                    "en-IN",
+                    { day: "2-digit", month: "short", year: "numeric" }
+                  )}
+                </span>
+                , we will automatically start your{" "}
+                <span className="font-semibold text-foreground">
+                  {scheduledPlan.planName}
+                </span>{" "}
+                plan. Until then, enjoy all features!
+              </p>
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Pending Request Notice */}
       {pendingReq && (
@@ -301,6 +332,7 @@ export function OwnerSubscriptionView({
             hasActivePaidPlan &&
             (pg?.planId === plan.id ||
               pg?.plan?.toLowerCase().includes(plan.name.toLowerCase()));
+          const isScheduledThis = scheduledPlan?.planId === plan.id;
           const isPendingThis = pendingReq?.planId === plan.id;
 
           return (
@@ -380,6 +412,11 @@ export function OwnerSubscriptionView({
                       <CheckCircle2 className="h-4 w-4" />
                       Current Active Plan
                     </>
+                  ) : isScheduledThis ? (
+                    <>
+                      <CheckCircle2 className="h-4 w-4" />
+                      Scheduled After Trial
+                    </>
                   ) : isPendingThis ? (
                     <>
                       <Clock className="h-4 w-4" />
@@ -388,7 +425,11 @@ export function OwnerSubscriptionView({
                   ) : isButtonsDisabled ? (
                     <>
                       <Lock className="h-4 w-4" />
-                      {pendingReq ? "Approval Pending" : "Plan Active"}
+                      {pendingReq
+                        ? "Approval Pending"
+                        : scheduledPlan
+                          ? "Plan Scheduled"
+                          : "Plan Active"}
                     </>
                   ) : (
                     <>

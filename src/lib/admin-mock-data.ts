@@ -28,6 +28,15 @@ export interface PgProfileDetails {
   expiryReminderEnabled?: boolean;
 }
 
+export interface ScheduledPlan {
+  planId: string;
+  planName: string;
+  planLabel: string;
+  monthlyFee: number;
+  startsAt: string;
+  expiresAt: string;
+}
+
 export interface PgClient {
   id: string;
   name: string;
@@ -44,6 +53,7 @@ export interface PgClient {
   planId?: string;
   planStartedAt?: string;
   planExpiresAt?: string;
+  scheduledPlan?: ScheduledPlan;
   expiryReminderSentFor?: string;
   passcode?: string;
   profileCompleted?: boolean;

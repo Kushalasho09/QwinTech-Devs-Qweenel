@@ -31,6 +31,7 @@ interface ComplaintsViewProps {
   pgName: string;
   complaints: ComplaintRecord[];
   staff: StaffMember[];
+  isStarterPlan?: boolean;
   onUpdateStatus: (
     id: string,
     status: "open" | "in_progress" | "resolved",
@@ -49,6 +50,7 @@ export function ComplaintsView({
   pgName,
   complaints,
   staff,
+  isStarterPlan = false,
   onUpdateStatus,
   onDelete,
 }: ComplaintsViewProps) {
@@ -335,11 +337,18 @@ export function ComplaintsView({
           [
             { id: "all", label: `All (${pgComplaints.length})` },
             { id: "open", label: `Open (${openCount})` },
-            { id: "in_progress", label: `In Progress (${inProgressCount})` },
-            {
-              id: "staff_responses",
-              label: `Staff Responses (${staffResponsesCount})`,
-            },
+            ...(isStarterPlan
+              ? []
+              : [
+                  {
+                    id: "in_progress" as const,
+                    label: `In Progress (${inProgressCount})`,
+                  },
+                  {
+                    id: "staff_responses" as const,
+                    label: `Staff Responses (${staffResponsesCount})`,
+                  },
+                ]),
             { id: "resolved", label: `Resolved (${resolvedCount})` },
           ] as const
         ).map((tab) => (
@@ -473,7 +482,7 @@ export function ComplaintsView({
                   </span>
 
                   <div className="flex flex-wrap items-center gap-1.5">
-                    {c.status === "open" && (
+                    {c.status === "open" && !isStarterPlan && (
                       <Button
                         type="button"
                         size="sm"

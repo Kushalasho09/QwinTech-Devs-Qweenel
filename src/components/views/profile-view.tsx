@@ -46,6 +46,7 @@ import type { PgClient, PgProfileDetails } from "@/lib/admin-mock-data";
 interface ProfileViewProps {
   pg: PgClient | undefined;
   isLocked: boolean;
+  isStarterPlan?: boolean;
   onSaveProfile: (data: {
     id: string;
     name: string;
@@ -59,6 +60,7 @@ interface ProfileViewProps {
 export function ProfileView({
   pg,
   isLocked,
+  isStarterPlan = false,
   onSaveProfile,
 }: ProfileViewProps) {
   const [name, setName] = React.useState(pg?.name || "");
@@ -469,41 +471,47 @@ export function ProfileView({
                 />
               </label>
 
-              <div className="grid gap-3 sm:grid-cols-2">
-                <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">
-                  Late Fee per Day (₹)
-                  <Input
-                    type="number"
-                    min={0}
-                    value={lateFeePerDay}
-                    onChange={(e) => setLateFeePerDay(e.target.value)}
-                    className="font-mono"
-                  />
-                </label>
+              {!isStarterPlan && (
+                <>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">
+                      Late Fee per Day (₹)
+                      <Input
+                        type="number"
+                        min={0}
+                        value={lateFeePerDay}
+                        onChange={(e) => setLateFeePerDay(e.target.value)}
+                        className="font-mono"
+                      />
+                    </label>
 
-                <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">
-                  Grace Days After Due Date
-                  <Input
-                    type="number"
-                    min={0}
-                    max={15}
-                    value={lateFeeGraceDays}
-                    onChange={(e) => setLateFeeGraceDays(e.target.value)}
-                    className="font-mono"
-                  />
-                </label>
-              </div>
-              <p className="text-[11px] text-muted-foreground">
-                Late fee threshold: Day{" "}
-                <span className="font-mono font-semibold text-foreground">
-                  {Math.min(
-                    31,
-                    (Number(rentDueDay) || 5) + (Number(lateFeeGraceDays) || 0)
-                  )}
-                </span>{" "}
-                of the month. Unpaid reminders after this date automatically
-                include ₹{Number(lateFeePerDay) || 0}/day late fee.
-              </p>
+                    <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">
+                      Grace Days After Due Date
+                      <Input
+                        type="number"
+                        min={0}
+                        max={15}
+                        value={lateFeeGraceDays}
+                        onChange={(e) => setLateFeeGraceDays(e.target.value)}
+                        className="font-mono"
+                      />
+                    </label>
+                  </div>
+                  <p className="text-[11px] text-muted-foreground">
+                    Late fee threshold: Day{" "}
+                    <span className="font-mono font-semibold text-foreground">
+                      {Math.min(
+                        31,
+                        (Number(rentDueDay) || 5) +
+                          (Number(lateFeeGraceDays) || 0)
+                      )}
+                    </span>{" "}
+                    of the month. Unpaid reminders after this date
+                    automatically include ₹{Number(lateFeePerDay) || 0}/day late
+                    fee.
+                  </p>
+                </>
+              )}
             </CardContent>
           </div>
 
@@ -551,24 +559,28 @@ export function ProfileView({
                 checked: chefAutoSendEnabled,
                 onChange: setChefAutoSendEnabled,
               },
-              {
-                label: "Auto WhatsApp Rent Reminders",
-                desc: "Send rent due reminders to unpaid tenants",
-                checked: rentReminderEnabled,
-                onChange: setRentReminderEnabled,
-              },
-              {
-                label: "Auto Late Fee Calculation",
-                desc: "Add per-day late fee after threshold date",
-                checked: lateFeeEnabled,
-                onChange: setLateFeeEnabled,
-              },
-              {
-                label: "Complaint & Staff WhatsApp",
-                desc: "Notify tenant & staff on In Progress / Resolved",
-                checked: complaintAlertsEnabled,
-                onChange: setComplaintAlertsEnabled,
-              },
+              ...(isStarterPlan
+                ? []
+                : [
+                    {
+                      label: "Auto WhatsApp Rent Reminders",
+                      desc: "Send rent due reminders to unpaid tenants",
+                      checked: rentReminderEnabled,
+                      onChange: setRentReminderEnabled,
+                    },
+                    {
+                      label: "Auto Late Fee Calculation",
+                      desc: "Add per-day late fee after threshold date",
+                      checked: lateFeeEnabled,
+                      onChange: setLateFeeEnabled,
+                    },
+                    {
+                      label: "Complaint & Staff WhatsApp",
+                      desc: "Notify tenant & staff on In Progress / Resolved",
+                      checked: complaintAlertsEnabled,
+                      onChange: setComplaintAlertsEnabled,
+                    },
+                  ]),
               {
                 label: "Subscription Expiry Alerts",
                 desc: "Receive plan renewal reminders before expiry",

@@ -47,6 +47,7 @@ interface ChefViewProps {
   todayMenu: Pick<DayMenu, "breakfast" | "lunch" | "dinner">;
   chefs: ChefMember[];
   staff?: StaffMember[];
+  isStarterPlan?: boolean;
   chefAutoSend: boolean;
   chefCutoffTime: string;
   chefMessageTemplate: string;
@@ -78,6 +79,7 @@ export function ChefView({
   todayMenu,
   chefs,
   staff = [],
+  isStarterPlan = false,
   chefAutoSend,
   chefCutoffTime,
   chefMessageTemplate,
@@ -513,8 +515,8 @@ export function ChefView({
         </Card>
       </div>
 
-      {/* PG Staff Directory (Cleaning, Plumbing, Electrical, Maintenance) */}
-      {onAddStaff && (
+      {/* PG Staff Directory (Cleaning, Plumbing, Electrical, Maintenance) - Pro */}
+      {onAddStaff && !isStarterPlan && (
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">

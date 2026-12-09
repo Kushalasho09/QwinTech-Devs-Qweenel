@@ -74,7 +74,13 @@ const EMPTY_SLOT: WaSlotState = {
   lastError: null,
 };
 
-export function BotView({ ownerPhone }: { ownerPhone?: string }) {
+export function BotView({
+  ownerPhone,
+  isStarterPlan = false,
+}: {
+  ownerPhone?: string;
+  isStarterPlan?: boolean;
+}) {
   const [wa, setWa] = React.useState<WaStatusResponse>({
     activeSender: "owner",
     slots: { owner: EMPTY_SLOT, dedicated: EMPTY_SLOT },
@@ -347,8 +353,9 @@ export function BotView({ ownerPhone }: { ownerPhone?: string }) {
           </p>
         </div>
 
-        {/* Active Sender Switcher */}
-        <div className="inline-flex w-full shrink-0 items-center justify-between gap-2 rounded-full bg-card p-1 shadow-[var(--fy-shadow)] sm:w-auto">
+        {/* Active Sender Switcher (Pro) */}
+        {!isStarterPlan && (
+          <div className="inline-flex w-full shrink-0 items-center justify-between gap-2 rounded-full bg-card p-1 shadow-[var(--fy-shadow)] sm:w-auto">
           <span className="shrink-0 whitespace-nowrap pl-3 text-[11px] font-semibold text-muted-foreground">
             Send From:
           </span>
@@ -381,6 +388,7 @@ export function BotView({ ownerPhone }: { ownerPhone?: string }) {
             </button>
           </div>
         </div>
+        )}
       </div>
 
       {/* Zero-Chat-Access Privacy Shield */}
@@ -427,19 +435,22 @@ export function BotView({ ownerPhone }: { ownerPhone?: string }) {
       </div>
 
       {/* Dual Device Cards: Owner WhatsApp + Dedicated PG Bot */}
-      <div className="grid gap-5 lg:grid-cols-2">
+      <div
+        className={`grid gap-5 ${isStarterPlan ? "" : "lg:grid-cols-2"}`}
+      >
         {renderSlotCard(
           "owner",
           "Owner WhatsApp",
           `Primary account (${ownerPhone || "Owner Mobile"})`,
           ownerSlot
         )}
-        {renderSlotCard(
-          "dedicated",
-          "Dedicated PG Bot",
-          "Extra reception / manager WhatsApp number",
-          dedicatedSlot
-        )}
+        {!isStarterPlan &&
+          renderSlotCard(
+            "dedicated",
+            "Dedicated PG Bot",
+            "Extra reception / manager WhatsApp number",
+            dedicatedSlot
+          )}
       </div>
 
       {/* Post Live Meal Poll to Group */}

@@ -10,7 +10,7 @@ function resolveExpiryDate(joinedAt: string, status: string, planExpiresAt?: str
   }
   const base = new Date(joinedAt);
   const start = Number.isNaN(base.getTime()) ? new Date() : base;
-  const days = status === "active" ? 30 : 14;
+  const days = status === "active" ? 30 : 7;
   return new Date(start.getTime() + days * 24 * 60 * 60 * 1000);
 }
 
