@@ -30,6 +30,10 @@ interface BillingViewProps {
   paymentProofs: PaymentProof[];
   pgName?: string;
   rentDueDay?: number;
+  lateFeeEnabled?: boolean;
+  lateFeePerDay?: number;
+  lateFeeGraceDays?: number;
+  rentReminderEnabled?: boolean;
   elecRate: number;
   guestPlateRate: number;
   upiId?: string;
@@ -51,6 +55,10 @@ export function BillingView({
   paymentProofs,
   pgName = "Qweenel PG",
   rentDueDay = 8,
+  lateFeeEnabled = true,
+  lateFeePerDay = 100,
+  lateFeeGraceDays = 0,
+  rentReminderEnabled = true,
   elecRate,
   guestPlateRate,
   upiId,
@@ -71,7 +79,18 @@ export function BillingView({
   const [historyRoomFilter, setHistoryRoomFilter] = React.useState("all");
   const [historyTenantFilter, setHistoryTenantFilter] = React.useState("all");
   const [bulkSent, setBulkSent] = React.useState(false);
+  const [sendingReminders, setSendingReminders] = React.useState(false);
+  const [reminderFeedback, setReminderFeedback] = React.useState<string | null>(
+    null
+  );
   const [roomSentId, setRoomSentId] = React.useState<string | null>(null);
+
+  const todayDate = new Date().getDate();
+  const thresholdDay = rentDueDay + lateFeeGraceDays;
+  const currentLateFee =
+    lateFeeEnabled && todayDate > thresholdDay
+      ? (todayDate - thresholdDay) * lateFeePerDay
+      : 0;
   const [simulatePayload, setSimulatePayload] =
     React.useState<WaSimulatePayload | null>(null);
   const [expandedRoomIds, setExpandedRoomIds] = React.useState<Set<string>>(
@@ -171,13 +190,56 @@ export function BillingView({
       )}
 
       {isInReminderWindow && (
-        <div className="flex items-center gap-2.5 rounded-[20px] border border-amber-500/25 bg-amber-500/10 p-3.5 text-xs text-amber-800 dark:text-amber-300">
-          <AlertTriangle className="h-4 w-4 shrink-0" />
-          <span>
-            <strong>Auto Rent Reminder Active (Due {rentDueDay}th):</strong>{" "}
-            Sending daily reminders to {unpaidTenants.length} unpaid tenant(s)
-            for 3 days.
-          </span>
+        <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-[20px] border border-amber-500/25 bg-amber-500/10 p-3.5 text-xs text-amber-800 dark:text-amber-300">
+          <div className="flex items-center gap-2.5">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            <span>
+              <strong>
+                Auto Rent Reminder{" "}
+                {rentReminderEnabled ? "Active" : "Paused"} (Due {rentDueDay}
+                th):
+              </strong>{" "}
+              {unpaidTenants.length} unpaid tenant(s)
+              {currentLateFee > 0
+                ? ` · Late Fee ₹${currentLateFee.toLocaleString("en-IN")} active`
+                : ""}
+            </span>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={sendingReminders}
+            onClick={async () => {
+              setSendingReminders(true);
+              setReminderFeedback(null);
+              try {
+                const res = await fetch("/api/rent-reminders", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    origin: window.location.origin,
+                    force: true,
+                  }),
+                });
+                const data = await res.json();
+                setReminderFeedback(
+                  data.ok
+                    ? `Sent ${data.sentCount} rent reminder(s)${data.lateFeeApplied ? " with late fee" : ""} on WhatsApp!`
+                    : data.error || "Failed to send reminders."
+                );
+              } finally {
+                setSendingReminders(false);
+              }
+            }}
+          >
+            {sendingReminders ? "Sending..." : "Send Due Reminders"}
+          </Button>
+        </div>
+      )}
+      {reminderFeedback && (
+        <div className="rounded-2xl border border-border bg-card px-4 py-2.5 text-xs font-medium text-[var(--fy-text)]">
+          {reminderFeedback}
         </div>
       )}
       {/* Top Sub-Tab Switcher: Current Month vs Payment Proofs vs Payment History */}

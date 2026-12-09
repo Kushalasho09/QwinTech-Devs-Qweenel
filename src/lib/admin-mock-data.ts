@@ -19,6 +19,13 @@ export interface PgProfileDetails {
   billMessageTemplate?: string;
   menuMessageTemplate?: string;
   rentReminderEnabled?: boolean;
+  lateFeeEnabled?: boolean;
+  lateFeePerDay?: number;
+  lateFeeGraceDays?: number;
+  mealPollsEnabled?: boolean;
+  chefAutoSendEnabled?: boolean;
+  complaintAlertsEnabled?: boolean;
+  expiryReminderEnabled?: boolean;
 }
 
 export interface PgClient {

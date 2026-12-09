@@ -31,6 +31,7 @@ export interface BillTemplateVars {
   rent: number;
   elec: number;
   guest: number;
+  lateFee?: number;
   total: number;
   upiId: string;
   upiLink: string;
@@ -43,6 +44,7 @@ export function renderBillMessage(
   vars: BillTemplateVars
 ): string {
   const tpl = (template || "").trim() || DEFAULT_BILL_TEMPLATE;
+  const lateFee = Number(vars.lateFee) || 0;
   let rendered = tpl
     .replace(/\{\{name\}\}/g, vars.name)
     .replace(/\{\{room\}\}/g, vars.room)
@@ -50,11 +52,16 @@ export function renderBillMessage(
     .replace(/\{\{rent\}\}/g, vars.rent.toLocaleString("en-IN"))
     .replace(/\{\{elec\}\}/g, vars.elec.toLocaleString("en-IN"))
     .replace(/\{\{guest\}\}/g, vars.guest.toLocaleString("en-IN"))
+    .replace(/\{\{lateFee\}\}/g, lateFee.toLocaleString("en-IN"))
     .replace(/\{\{total\}\}/g, vars.total.toLocaleString("en-IN"))
     .replace(/\{\{upiId\}\}/g, vars.upiId)
     .replace(/\{\{upiLink\}\}/g, vars.upiLink)
     .replace(/\{\{proofLink\}\}/g, vars.proofLink || "")
     .replace(/\{\{dueDay\}\}/g, String(vars.dueDay));
+
+  if (lateFee > 0 && !tpl.includes("{{lateFee}}")) {
+    rendered += `\n\n⚠️ *Late Fee (Past Due Threshold): ₹${lateFee.toLocaleString("en-IN")}* (Included in Total)`;
+  }
 
   if (vars.proofLink && !tpl.includes("{{proofLink}}")) {
     rendered += `\n\n📸 *Upload Payment Screenshot:* ${vars.proofLink}`;

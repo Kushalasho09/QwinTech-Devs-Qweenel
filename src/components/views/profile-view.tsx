@@ -28,6 +28,7 @@ import {
   CardTitle,
   Input,
   Select,
+  Switch,
 } from "@/components/ui/primitives";
 import { AddressAutocomplete } from "@/components/ui/address-autocomplete";
 import {
@@ -87,6 +88,30 @@ export function ProfileView({
   const [cookPhone, setCookPhone] = React.useState(
     pg?.profile?.cookPhone || ""
   );
+  const [lateFeePerDay, setLateFeePerDay] = React.useState(
+    String(pg?.profile?.lateFeePerDay ?? 100)
+  );
+  const [lateFeeGraceDays, setLateFeeGraceDays] = React.useState(
+    String(pg?.profile?.lateFeeGraceDays ?? 0)
+  );
+  const [rentReminderEnabled, setRentReminderEnabled] = React.useState(
+    pg?.profile?.rentReminderEnabled !== false
+  );
+  const [lateFeeEnabled, setLateFeeEnabled] = React.useState(
+    pg?.profile?.lateFeeEnabled !== false
+  );
+  const [mealPollsEnabled, setMealPollsEnabled] = React.useState(
+    pg?.profile?.mealPollsEnabled !== false
+  );
+  const [chefAutoSendEnabled, setChefAutoSendEnabled] = React.useState(
+    pg?.profile?.chefAutoSendEnabled !== false
+  );
+  const [complaintAlertsEnabled, setComplaintAlertsEnabled] = React.useState(
+    pg?.profile?.complaintAlertsEnabled !== false
+  );
+  const [expiryReminderEnabled, setExpiryReminderEnabled] = React.useState(
+    pg?.profile?.expiryReminderEnabled !== false
+  );
   const [billMessageTemplate, setBillMessageTemplate] = React.useState(
     pg?.profile?.billMessageTemplate || DEFAULT_BILL_TEMPLATE
   );
@@ -114,6 +139,14 @@ export function ProfileView({
       setGuestPlateRate(String(pg.profile.guestPlateRate));
       setDinnerCutoff(pg.profile.dinnerCutoff);
       setCookPhone(pg.profile.cookPhone);
+      setLateFeePerDay(String(pg.profile.lateFeePerDay ?? 100));
+      setLateFeeGraceDays(String(pg.profile.lateFeeGraceDays ?? 0));
+      setRentReminderEnabled(pg.profile.rentReminderEnabled !== false);
+      setLateFeeEnabled(pg.profile.lateFeeEnabled !== false);
+      setMealPollsEnabled(pg.profile.mealPollsEnabled !== false);
+      setChefAutoSendEnabled(pg.profile.chefAutoSendEnabled !== false);
+      setComplaintAlertsEnabled(pg.profile.complaintAlertsEnabled !== false);
+      setExpiryReminderEnabled(pg.profile.expiryReminderEnabled !== false);
       setBillMessageTemplate(
         pg.profile.billMessageTemplate || DEFAULT_BILL_TEMPLATE
       );
@@ -155,6 +188,14 @@ export function ProfileView({
         guestPlateRate: Number(guestPlateRate) || 80,
         dinnerCutoff,
         cookPhone: cookPhone.trim(),
+        lateFeePerDay: Math.max(0, Number(lateFeePerDay) || 0),
+        lateFeeGraceDays: Math.max(0, Number(lateFeeGraceDays) || 0),
+        rentReminderEnabled,
+        lateFeeEnabled,
+        mealPollsEnabled,
+        chefAutoSendEnabled,
+        complaintAlertsEnabled,
+        expiryReminderEnabled,
         billMessageTemplate: billMessageTemplate.trim() || DEFAULT_BILL_TEMPLATE,
         menuMessageTemplate:
           menuMessageTemplate.trim() || DEFAULT_MENU_INTRO_TEMPLATE,
@@ -427,6 +468,42 @@ export function ProfileView({
                   className="font-mono"
                 />
               </label>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">
+                  Late Fee per Day (₹)
+                  <Input
+                    type="number"
+                    min={0}
+                    value={lateFeePerDay}
+                    onChange={(e) => setLateFeePerDay(e.target.value)}
+                    className="font-mono"
+                  />
+                </label>
+
+                <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">
+                  Grace Days After Due Date
+                  <Input
+                    type="number"
+                    min={0}
+                    max={15}
+                    value={lateFeeGraceDays}
+                    onChange={(e) => setLateFeeGraceDays(e.target.value)}
+                    className="font-mono"
+                  />
+                </label>
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                Late fee threshold: Day{" "}
+                <span className="font-mono font-semibold text-foreground">
+                  {Math.min(
+                    31,
+                    (Number(rentDueDay) || 5) + (Number(lateFeeGraceDays) || 0)
+                  )}
+                </span>{" "}
+                of the month. Unpaid reminders after this date automatically
+                include ₹{Number(lateFeePerDay) || 0}/day late fee.
+              </p>
             </CardContent>
           </div>
 
@@ -445,6 +522,79 @@ export function ProfileView({
                   : "Update PG Profile"}
             </Button>
           </div>
+        </Card>
+
+        {/* Automation & Service On/Off Controls */}
+        <Card className="min-w-0 lg:col-span-12">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Zap className="h-4 w-4 shrink-0 text-[var(--fy-mark)]" />
+              Automation &amp; Service Controls
+            </CardTitle>
+            <CardDescription>
+              Turn individual WhatsApp &amp; billing automations on or off for
+              your PG anytime, then click Update PG Profile above to save.
+            </CardDescription>
+          </CardHeader>
+
+          <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {[
+              {
+                label: "Daily WhatsApp Meal Polls",
+                desc: "Send Breakfast / Lunch / Dinner polls to PG group",
+                checked: mealPollsEnabled,
+                onChange: setMealPollsEnabled,
+              },
+              {
+                label: "Auto-Send Chef Headcount",
+                desc: "Automatically send kitchen plate count at cutoff",
+                checked: chefAutoSendEnabled,
+                onChange: setChefAutoSendEnabled,
+              },
+              {
+                label: "Auto WhatsApp Rent Reminders",
+                desc: "Send rent due reminders to unpaid tenants",
+                checked: rentReminderEnabled,
+                onChange: setRentReminderEnabled,
+              },
+              {
+                label: "Auto Late Fee Calculation",
+                desc: "Add per-day late fee after threshold date",
+                checked: lateFeeEnabled,
+                onChange: setLateFeeEnabled,
+              },
+              {
+                label: "Complaint & Staff WhatsApp",
+                desc: "Notify tenant & staff on In Progress / Resolved",
+                checked: complaintAlertsEnabled,
+                onChange: setComplaintAlertsEnabled,
+              },
+              {
+                label: "Subscription Expiry Alerts",
+                desc: "Receive plan renewal reminders before expiry",
+                checked: expiryReminderEnabled,
+                onChange: setExpiryReminderEnabled,
+              },
+            ].map((item) => (
+              <div
+                key={item.label}
+                className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-muted/35 p-3.5"
+              >
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-foreground">
+                    {item.label}
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-muted-foreground">
+                    {item.desc}
+                  </p>
+                </div>
+                <Switch
+                  checked={item.checked}
+                  onCheckedChange={item.onChange}
+                />
+              </div>
+            ))}
+          </CardContent>
         </Card>
 
         {/* WhatsApp Message Customization & Live Demo Simulator */}

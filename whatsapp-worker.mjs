@@ -366,6 +366,11 @@ server.listen(PORT, () => {
         headers: { "Content-Type": "application/json" },
         body: "{}",
       });
+      await fetch(`${APP_URL}/api/rent-reminders`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ origin: APP_URL }),
+      });
     } catch {
       // ignore if Next.js server is still starting
     }

@@ -421,12 +421,24 @@ export function DashboardShell() {
     );
     const elec = Math.round((units * elecRate) / occupants);
     const guest = tenant.guestPlates * guestRate;
-    const total = tenant.monthlyRent + elec + guest;
+    const dueDay = matchedPg?.profile?.rentDueDay ?? 8;
+    const graceDays = matchedPg?.profile?.lateFeeGraceDays ?? 0;
+    const thresholdDay = dueDay + graceDays;
+    const todayDate = new Date().getDate();
+    const lateFeeEnabled = matchedPg?.profile?.lateFeeEnabled !== false;
+    const lateFeePerDay = matchedPg?.profile?.lateFeePerDay ?? 100;
+    const lateFee =
+      tenant.billStatus !== "paid" &&
+      lateFeeEnabled &&
+      todayDate > thresholdDay
+        ? (todayDate - thresholdDay) * lateFeePerDay
+        : 0;
+    const total = tenant.monthlyRent + elec + guest + lateFee;
     const upiId = matchedPg?.profile?.upiId || "owner@upi";
     const upiLink = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(activePgName)}&am=${total}&cu=INR`;
     const origin =
       typeof window !== "undefined" ? window.location.origin : "";
-    const proofLink = `${origin}/pay`;
+    const proofLink = `${origin}/pay/${tenant.id}`;
     const message = renderBillMessage(matchedPg?.profile?.billMessageTemplate, {
       name: tenant.name,
       room: tenant.roomNumber,
@@ -437,11 +449,12 @@ export function DashboardShell() {
       rent: tenant.monthlyRent,
       elec,
       guest,
+      lateFee,
       total,
       upiId,
       upiLink,
       proofLink,
-      dueDay: matchedPg?.profile?.rentDueDay ?? 8,
+      dueDay,
     });
     fetch("/api/whatsapp", {
       method: "POST",
@@ -1167,6 +1180,16 @@ export function DashboardShell() {
                         paymentProofs={paymentProofs}
                         pgName={activePgName}
                         rentDueDay={matchedPg?.profile?.rentDueDay ?? 8}
+                        lateFeeEnabled={
+                          matchedPg?.profile?.lateFeeEnabled !== false
+                        }
+                        lateFeePerDay={matchedPg?.profile?.lateFeePerDay ?? 100}
+                        lateFeeGraceDays={
+                          matchedPg?.profile?.lateFeeGraceDays ?? 0
+                        }
+                        rentReminderEnabled={
+                          matchedPg?.profile?.rentReminderEnabled !== false
+                        }
                         elecRate={matchedPg?.profile?.elecRate ?? 8}
                         guestPlateRate={
                           matchedPg?.profile?.guestPlateRate ?? 80
