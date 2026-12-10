@@ -198,8 +198,23 @@ const VIDEO_STEPS = [
 
 const makeVideoThumbnail = (index: number) => {
   const scenes = [
-    // 0: Fallback if thumb-1.jpg missing
-    `<rect x="250" y="95" width="460" height="350" rx="24" fill="#ffffff" stroke="#d1e7da" stroke-width="2"/>`,
+    // 0: Step 1 - Register Your PG & Login (PG Name, Area, WhatsApp, Beds, Start Trial + Passcode Verified)
+    `<rect x="195" y="110" width="430" height="335" rx="22" fill="#ffffff" stroke="#d1e7da" stroke-width="2"/>
+     <text x="230" y="152" font-family="system-ui,-apple-system,sans-serif" font-size="18" font-weight="700" fill="#131a15">Register Your PG</text>
+     <rect x="230" y="172" width="350" height="34" rx="10" fill="#f5f6f5" stroke="#e2e8e4"/>
+     <text x="244" y="194" font-family="system-ui,-apple-system,sans-serif" font-size="13" fill="#545d57">PG Name · GreenNest Residency</text>
+     <rect x="230" y="216" width="350" height="34" rx="10" fill="#f5f6f5" stroke="#e2e8e4"/>
+     <text x="244" y="238" font-family="system-ui,-apple-system,sans-serif" font-size="13" fill="#545d57">WhatsApp · +91 99782 17711</text>
+     <rect x="230" y="260" width="168" height="34" rx="10" fill="#f5f6f5" stroke="#e2e8e4"/>
+     <text x="244" y="282" font-family="system-ui,-apple-system,sans-serif" font-size="13" fill="#545d57">Area · Koramangala</text>
+     <rect x="412" y="260" width="168" height="34" rx="10" fill="#f5f6f5" stroke="#e2e8e4"/>
+     <text x="426" y="282" font-family="system-ui,-apple-system,sans-serif" font-size="13" fill="#545d57">Total Beds · 48</text>
+     <rect x="230" y="316" width="350" height="44" rx="22" fill="url(#pill)"/>
+     <text x="405" y="343" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="15" font-weight="700" fill="#ffffff">Start 7-Day Free Trial</text>
+     <rect x="615" y="150" width="215" height="128" rx="18" fill="#ffffff" stroke="#bbf7d0" stroke-width="2"/>
+     <circle cx="722" cy="192" r="18" fill="#059669"/>
+     <path d="M714 192 L720 198 L732 185" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+     <text x="722" y="236" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="15" font-weight="700" fill="#131a15">Passcode Verified</text>`,
     // 1: PG Profile & Rules (UPI ID, QR, Electricity Rate, Dinner Cutoff, Toggles, Verified & Unlocked)
     `<rect x="195" y="110" width="450" height="335" rx="22" fill="#ffffff" stroke="#d1e7da" stroke-width="2"/>
      <text x="230" y="152" font-family="system-ui,-apple-system,sans-serif" font-size="18" font-weight="700" fill="#131a15">PG Profile &amp; Rules</text>
@@ -347,7 +362,7 @@ const makeVideoThumbnail = (index: number) => {
 };
 
 const WARP_VIDEO_ITEMS: WarpItem[] = VIDEO_STEPS.map((item, index) => ({
-  src: index === 0 ? "/images/videos/thumb-1.jpg" : makeVideoThumbnail(index),
+  src: makeVideoThumbnail(index),
   alt: item.title,
   title: item.title,
   meta: item.desc,
