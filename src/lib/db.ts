@@ -10,6 +10,7 @@ export interface MealScheduleConfig {
 
 export interface PaymentRecord {
   id: string;
+  pgId?: string;
   tenantId: string;
   tenantName: string;
   roomNumber: string;
@@ -23,6 +24,7 @@ export interface PaymentRecord {
 
 export interface ChefMember {
   id: string;
+  pgId?: string;
   name: string;
   phone: string;
   role: "All Meals" | "Breakfast" | "Lunch" | "Dinner";
@@ -31,6 +33,7 @@ export interface ChefMember {
 
 export interface StaffMember {
   id: string;
+  pgId?: string;
   name: string;
   phone: string;
   role:
@@ -45,6 +48,7 @@ export interface StaffMember {
 
 export interface PaymentProof {
   id: string;
+  pgId?: string;
   tenantId: string;
   tenantName: string;
   roomNumber: string;
@@ -78,6 +82,11 @@ export interface SubscriptionRequest {
   utrOrNote?: string;
   screenshotDataUrl?: string;
   screenshotFileName?: string;
+  newPgPayload?: {
+    name: string;
+    area: string;
+    beds: number;
+  };
   status: "pending" | "approved" | "rejected";
   requestedAt: string;
   reviewedAt?: string;
@@ -118,6 +127,7 @@ export interface QwinBotDb {
   rooms: Room[];
   tenants: Tenant[];
   weeklyMenu: DayMenu[];
+  pgMenus?: Record<string, DayMenu[]>;
   quickDishes: Record<MealType, string[]>;
   mealTimings: Record<MealType, MealScheduleConfig>;
   paymentHistory: PaymentRecord[];
@@ -274,6 +284,10 @@ export function readDb(): QwinBotDb {
         Array.isArray(parsed.weeklyMenu) && parsed.weeklyMenu.length === 7
           ? parsed.weeklyMenu
           : EMPTY_MENU,
+      pgMenus:
+        parsed.pgMenus && typeof parsed.pgMenus === "object"
+          ? parsed.pgMenus
+          : {},
       quickDishes: parsed.quickDishes ?? structuredClone(QUICK_DISHES),
       mealTimings: parsed.mealTimings ?? structuredClone(DEFAULT_TIMINGS),
       paymentHistory: Array.isArray(parsed.paymentHistory)

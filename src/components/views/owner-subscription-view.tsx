@@ -3,6 +3,7 @@
 import * as React from "react";
 import {
   AlertCircle,
+  Building2,
   CalendarClock,
   Check,
   CheckCircle2,
@@ -10,6 +11,7 @@ import {
   Copy,
   CreditCard,
   Lock,
+  Plus,
   Sparkles,
   Upload,
   X,
@@ -35,6 +37,7 @@ import type {
 interface OwnerSubscriptionViewProps {
   pg?: PgClient;
   ownerPgs?: PgClient[];
+  isStarterPlan?: boolean;
   plans: SubscriptionPlan[];
   requests: SubscriptionRequest[];
   adminPaymentSettings?: AdminPaymentSettings;
@@ -45,6 +48,11 @@ interface OwnerSubscriptionViewProps {
     utrOrNote: string;
     screenshotDataUrl: string;
     screenshotFileName: string;
+    newPgPayload?: {
+      name: string;
+      area: string;
+      beds: number;
+    };
   }) => Promise<void>;
 }
 
@@ -85,6 +93,7 @@ function getExpiryInfo(pg?: PgClient) {
 export function OwnerSubscriptionView({
   pg,
   ownerPgs,
+  isStarterPlan = false,
   plans,
   requests,
   adminPaymentSettings,
@@ -107,6 +116,16 @@ export function OwnerSubscriptionView({
   const [formError, setFormError] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
   const [copiedUpi, setCopiedUpi] = React.useState(false);
+
+  const [showAddPgModal, setShowAddPgModal] = React.useState(false);
+  const [newPgName, setNewPgName] = React.useState("");
+  const [newPgArea, setNewPgArea] = React.useState("");
+  const [newPgBeds, setNewPgBeds] = React.useState("30");
+  const [newPgShot, setNewPgShot] = React.useState("");
+  const [newPgShotName, setNewPgShotName] = React.useState("");
+  const [newPgUtr, setNewPgUtr] = React.useState("");
+  const [newPgError, setNewPgError] = React.useState("");
+  const [addingPg, setAddingPg] = React.useState(false);
 
   const upiId = adminPaymentSettings?.upiId || "9978217711@yespop";
   const payeeName = adminPaymentSettings?.payeeName || "Qwintech Devs";
@@ -205,20 +224,50 @@ export function OwnerSubscriptionView({
           </p>
         </div>
 
-        <Badge
-          variant={
-            hasActivePaidPlan
-              ? "emerald"
-              : pendingReq
-                ? "amber"
-                : isExpired
-                  ? "rose"
-                  : "emerald"
-          }
-          className="w-fit"
-        >
-          {statusLabel}
-        </Badge>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={isStarterPlan || !pg}
+            onClick={() => {
+              setNewPgName("");
+              setNewPgArea("");
+              setNewPgBeds("30");
+              setNewPgShot("");
+              setNewPgShotName("");
+              setNewPgUtr("");
+              setNewPgError("");
+              setShowAddPgModal(true);
+            }}
+          >
+            {isStarterPlan ? (
+              <>
+                <Lock className="h-3.5 w-3.5" />
+                Add PG (Pro Only)
+              </>
+            ) : (
+              <>
+                <Plus className="h-3.5 w-3.5" />
+                Add New PG (₹649/mo)
+              </>
+            )}
+          </Button>
+          <Badge
+            variant={
+              hasActivePaidPlan
+                ? "emerald"
+                : pendingReq
+                  ? "amber"
+                  : isExpired
+                    ? "rose"
+                    : "emerald"
+            }
+            className="w-fit"
+          >
+            {statusLabel}
+          </Badge>
+        </div>
       </div>
 
       {/* Current Plan & Expiry Banner */}
@@ -443,6 +492,186 @@ export function OwnerSubscriptionView({
           );
         })}
       </div>
+
+      {/* Add New PG Modal (Multi-PG ₹649/mo) */}
+      {showAddPgModal && pg && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-3 backdrop-blur-[2px] sm:p-4">
+          <Card className="max-h-[92dvh] w-full max-w-lg overflow-y-auto p-5 shadow-[var(--fy-pop)] sm:p-6">
+            <div className="flex items-start justify-between gap-3 border-b border-border/60 pb-3.5">
+              <div className="flex items-center gap-2">
+                <Building2 className="h-5 w-5 text-[var(--fy-mark)]" />
+                <div>
+                  <h2 className="text-lg font-semibold leading-tight text-foreground">
+                    Add New PG Building
+                  </h2>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    Extra PG at ₹649/mo · Pro features &amp; Unlimited beds
+                    included
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAddPgModal(false)}
+                className="grid h-8 w-8 shrink-0 cursor-pointer place-items-center rounded-full text-muted-foreground hover:bg-muted"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!newPgName.trim() || !newPgArea.trim()) {
+                  setNewPgError("Please enter new PG name and area.");
+                  return;
+                }
+                if (!newPgShot) {
+                  setNewPgError("Please upload ₹649 payment screenshot.");
+                  return;
+                }
+                setAddingPg(true);
+                setNewPgError("");
+                try {
+                  await onRequestPlan({
+                    pgId: pg.id,
+                    planId: "multi-pg",
+                    pgCount: 1,
+                    utrOrNote: newPgUtr.trim(),
+                    screenshotDataUrl: newPgShot,
+                    screenshotFileName: newPgShotName,
+                    newPgPayload: {
+                      name: newPgName.trim(),
+                      area: newPgArea.trim(),
+                      beds: Math.max(1, Number(newPgBeds) || 30),
+                    },
+                  });
+                  setShowAddPgModal(false);
+                } finally {
+                  setAddingPg(false);
+                }
+              }}
+              className="mt-4 space-y-3.5"
+            >
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="grid gap-1 text-xs font-medium text-muted-foreground">
+                  New PG Name
+                  <Input
+                    required
+                    value={newPgName}
+                    onChange={(e) => setNewPgName(e.target.value)}
+                    placeholder="e.g. Sunrise Boys PG"
+                  />
+                </label>
+                <label className="grid gap-1 text-xs font-medium text-muted-foreground">
+                  Area / Location
+                  <Input
+                    required
+                    value={newPgArea}
+                    onChange={(e) => setNewPgArea(e.target.value)}
+                    placeholder="e.g. Navrangpura"
+                  />
+                </label>
+              </div>
+
+              <label className="grid gap-1 text-xs font-medium text-muted-foreground">
+                Total Beds
+                <Input
+                  type="number"
+                  min={1}
+                  value={newPgBeds}
+                  onChange={(e) => setNewPgBeds(e.target.value)}
+                  className="font-mono"
+                />
+              </label>
+
+              <div className="space-y-2.5 rounded-2xl bg-muted/60 p-3.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium text-muted-foreground">
+                    Extra PG Fee
+                  </span>
+                  <span className="font-mono text-lg font-bold text-foreground">
+                    ₹649/mo
+                  </span>
+                </div>
+                {adminQr && (
+                  <div className="flex justify-center rounded-xl bg-white p-2">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={adminQr}
+                      alt="UPI QR"
+                      className="h-36 w-36 object-contain"
+                    />
+                  </div>
+                )}
+                <p className="text-xs text-muted-foreground">
+                  UPI ID:{" "}
+                  <span className="font-mono font-semibold text-foreground">
+                    {upiId}
+                  </span>
+                </p>
+              </div>
+
+              <label className="block cursor-pointer rounded-2xl border border-dashed border-border bg-muted/30 p-3.5 text-center transition-colors hover:bg-muted/50">
+                <Upload className="mx-auto h-5 w-5 text-muted-foreground" />
+                <p className="mt-1 text-xs font-semibold text-foreground">
+                  {newPgShotName || "Upload ₹649 Payment Screenshot (Required)"}
+                </p>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    setNewPgShotName(file.name);
+                    const reader = new FileReader();
+                    reader.onload = () => {
+                      if (typeof reader.result === "string") {
+                        setNewPgShot(reader.result);
+                      }
+                    };
+                    reader.readAsDataURL(file);
+                  }}
+                  className="hidden"
+                />
+              </label>
+
+              <label className="grid gap-1 text-xs font-medium text-muted-foreground">
+                UTR / Reference (Optional)
+                <Input
+                  value={newPgUtr}
+                  onChange={(e) => setNewPgUtr(e.target.value)}
+                  placeholder="e.g. UPI Ref 4129..."
+                />
+              </label>
+
+              {newPgError && (
+                <p className="rounded-xl bg-[var(--fy-rose-bg)] px-3 py-2 text-xs font-medium text-[var(--fy-rose)]">
+                  {newPgError}
+                </p>
+              )}
+
+              <div className="grid grid-cols-2 gap-2.5 pt-1">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setShowAddPgModal(false)}
+                  className="w-full justify-center"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  disabled={addingPg}
+                  className="w-full justify-center"
+                >
+                  {addingPg ? "Submitting..." : "Submit for Approval"}
+                </Button>
+              </div>
+            </form>
+          </Card>
+        </div>
+      )}
 
       {/* Manual Buy Plan + PG Select + Screenshot Upload Modal */}
       {showModal && selectedPlan && (

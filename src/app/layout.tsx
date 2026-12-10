@@ -15,10 +15,34 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL("https://qweenel.in"),
   title: "Qweenel | PG & Mess WhatsApp Automation",
   description:
     "Automated WhatsApp meal polls, weekly menu planner, room occupancy, and electricity billing for PGs by Qwintech Devs.",
   applicationName: "Qweenel",
+  openGraph: {
+    type: "website",
+    url: "https://qweenel.in",
+    siteName: "Qweenel",
+    title: "Qweenel | PG & Mess WhatsApp Automation",
+    description:
+      "Automated WhatsApp meal polls, weekly menu planner, room occupancy, and electricity billing for PGs by Qwintech Devs.",
+    images: [
+      {
+        url: "/og-preview.png",
+        width: 1200,
+        height: 630,
+        alt: "Qweenel | PG & Mess WhatsApp Automation",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Qweenel | PG & Mess WhatsApp Automation",
+    description:
+      "Automated WhatsApp meal polls, weekly menu planner, room occupancy, and electricity billing for PGs by Qwintech Devs.",
+    images: ["/og-preview.png"],
+  },
   appleWebApp: {
     capable: true,
     title: "Qweenel",

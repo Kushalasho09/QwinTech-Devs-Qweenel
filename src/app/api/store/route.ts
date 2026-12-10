@@ -94,8 +94,9 @@ export async function POST(req: Request) {
     }
 
     if (action === "add_room") {
-      const { number, floor, type, totalBeds, rentPerBed, prevMeter } =
+      const { pgId, number, floor, type, totalBeds, rentPerBed, prevMeter } =
         body as {
+          pgId?: string;
           number: string;
           floor: string;
           type: "AC" | "Non-AC";
@@ -105,6 +106,7 @@ export async function POST(req: Request) {
         };
       db.rooms.push({
         id: `r${Date.now()}`,
+        pgId: pgId || db.pgClients[0]?.id,
         number: number.trim(),
         floor: (floor || "").trim(),
         type: type === "AC" ? "AC" : "Non-AC",
@@ -184,6 +186,7 @@ export async function POST(req: Request) {
       const bedLetter = String.fromCharCode(65 + existingInRoom);
       db.tenants.push({
         id: `t${Date.now()}`,
+        pgId: room.pgId || (body.pgId as string | undefined) || db.pgClients[0]?.id,
         name: name.trim(),
         phone: phone.trim(),
         roomId: room.id,
@@ -273,15 +276,29 @@ export async function POST(req: Request) {
     }
 
     if (action === "update_menu") {
-      const { day, meal, value } = body as {
+      const { pgId, day, meal, value } = body as {
+        pgId?: string;
         day: string;
         meal: MealType;
         value: string;
       };
       const mealKey = meal.toLowerCase() as "breakfast" | "lunch" | "dinner";
-      db.weeklyMenu = db.weeklyMenu.map((m) =>
-        m.day === day ? { ...m, [mealKey]: value } : m
-      );
+      const targetPgId = pgId || db.pgClients[0]?.id;
+      if (targetPgId) {
+        if (!db.pgMenus) db.pgMenus = {};
+        const base =
+          db.pgMenus[targetPgId] && db.pgMenus[targetPgId].length === 7
+            ? db.pgMenus[targetPgId]
+            : structuredClone(db.weeklyMenu);
+        db.pgMenus[targetPgId] = base.map((m) =>
+          m.day === day ? { ...m, [mealKey]: value } : m
+        );
+      }
+      if (!pgId || pgId === db.pgClients[0]?.id) {
+        db.weeklyMenu = db.weeklyMenu.map((m) =>
+          m.day === day ? { ...m, [mealKey]: value } : m
+        );
+      }
       writeDb(db);
       return NextResponse.json({ ok: true, db });
     }
@@ -378,6 +395,7 @@ export async function POST(req: Request) {
 
         db.paymentHistory.unshift({
           id: `pay${Date.now()}`,
+          pgId: target.pgId || db.pgClients[0]?.id,
           tenantId: target.id,
           tenantName: target.name,
           roomNumber: target.roomNumber,
@@ -442,13 +460,15 @@ export async function POST(req: Request) {
     }
 
     if (action === "add_chef") {
-      const { name, phone, role } = body as {
+      const { pgId, name, phone, role } = body as {
+        pgId?: string;
         name: string;
         phone: string;
         role?: ChefMember["role"];
       };
       const chef: ChefMember = {
         id: `chef${Date.now()}`,
+        pgId: pgId || db.pgClients[0]?.id,
         name: String(name || "").trim(),
         phone: String(phone || "").trim(),
         role: role || "All Meals",
@@ -476,13 +496,15 @@ export async function POST(req: Request) {
     }
 
     if (action === "add_staff") {
-      const { name, phone, role } = body as {
+      const { pgId, name, phone, role } = body as {
+        pgId?: string;
         name: string;
         phone: string;
         role?: StaffMember["role"];
       };
       const member: StaffMember = {
         id: `staff${Date.now()}`,
+        pgId: pgId || db.pgClients[0]?.id,
         name: String(name || "").trim(),
         phone: String(phone || "").trim(),
         role: role || "Cleaning",
@@ -584,6 +606,7 @@ export async function POST(req: Request) {
         utrOrNote = "",
         screenshotDataUrl = "",
         screenshotFileName = "",
+        newPgPayload,
       } = body as {
         pgId: string;
         planId: string;
@@ -591,6 +614,11 @@ export async function POST(req: Request) {
         utrOrNote?: string;
         screenshotDataUrl?: string;
         screenshotFileName?: string;
+        newPgPayload?: {
+          name: string;
+          area: string;
+          beds: number;
+        };
       };
       const pg = db.pgClients.find((c) => c.id === pgId);
       const plan = db.plans.find((p) => p.id === planId);
@@ -600,21 +628,27 @@ export async function POST(req: Request) {
           { status: 404 }
         );
       }
-      const alreadyPending = db.subscriptionRequests.some(
-        (r) => r.pgId === pgId && r.status === "pending"
-      );
+      const alreadyPending =
+        !newPgPayload &&
+        db.subscriptionRequests.some(
+          (r) => r.pgId === pgId && !r.newPgPayload && r.status === "pending"
+        );
       if (alreadyPending) {
         return NextResponse.json(
           { error: "A subscription request is already pending admin approval." },
           { status: 400 }
         );
       }
-      const count = plan.id === "multi-pg" ? Math.max(2, Number(pgCount) || 2) : 1;
+      const count = newPgPayload
+        ? 1
+        : plan.id === "multi-pg"
+          ? Math.max(2, Number(pgCount) || 2)
+          : 1;
       const amount = plan.priceMonthly * count;
       const reqItem = {
         id: `subreq${Date.now()}`,
         pgId: pg.id,
-        pgName: pg.name,
+        pgName: newPgPayload ? `${newPgPayload.name} (New PG)` : pg.name,
         ownerName: pg.ownerName,
         ownerPhone: pg.ownerPhone,
         planId: plan.id,
@@ -625,6 +659,13 @@ export async function POST(req: Request) {
         screenshotDataUrl: String(screenshotDataUrl || "").trim() || undefined,
         screenshotFileName:
           String(screenshotFileName || "").trim() || undefined,
+        newPgPayload: newPgPayload
+          ? {
+              name: String(newPgPayload.name || "").trim(),
+              area: String(newPgPayload.area || "").trim(),
+              beds: Math.max(1, Number(newPgPayload.beds) || 20),
+            }
+          : undefined,
         status: "pending" as const,
         requestedAt: new Date().toISOString(),
       };
@@ -756,12 +797,43 @@ export async function POST(req: Request) {
       );
 
       if (decision === "approved") {
-        const label =
-          target.pgCount > 1
-            ? `${target.planName} (${target.pgCount} PGs) ₹${target.amount}`
-            : `${target.planName} ₹${target.amount}`;
+        if (target.newPgPayload) {
+          const parentPg = db.pgClients.find((c) => c.id === target.pgId);
+          const expiresAt = new Date(
+            now.getTime() + 30 * 24 * 60 * 60 * 1000
+          ).toISOString();
+          const newPg: PgClient = {
+            id: `pg${Date.now()}`,
+            name: target.newPgPayload.name,
+            area: target.newPgPayload.area,
+            ownerName: target.ownerName,
+            ownerPhone: target.ownerPhone,
+            beds: target.newPgPayload.beds,
+            planId: target.planId,
+            plan: `${target.planName} ₹${target.amount}`,
+            monthlyFee: target.amount,
+            status: "active",
+            botOnline: true,
+            groupLinked: parentPg?.groupLinked || "",
+            joinedAt: now.toLocaleDateString("en-IN", {
+              day: "2-digit",
+              month: "short",
+              year: "numeric",
+            }),
+            planStartedAt: reviewedAt,
+            planExpiresAt: expiresAt,
+            passcode: parentPg?.passcode,
+            profileCompleted: true,
+            profile: parentPg?.profile ? { ...parentPg.profile } : undefined,
+          };
+          db.pgClients.push(newPg);
+        } else {
+          const label =
+            target.pgCount > 1
+              ? `${target.planName} (${target.pgCount} PGs) ₹${target.amount}`
+              : `${target.planName} ₹${target.amount}`;
 
-        db.pgClients = db.pgClients.map((c) => {
+          db.pgClients = db.pgClients.map((c) => {
           if (c.id !== target.pgId) return c;
           let trialEnd = c.planExpiresAt ? new Date(c.planExpiresAt) : null;
           if (!trialEnd || Number.isNaN(trialEnd.getTime())) {
@@ -809,6 +881,7 @@ export async function POST(req: Request) {
             expiryReminderSentFor: undefined,
           };
         });
+        }
       }
 
       writeDb(db);
@@ -833,7 +906,8 @@ export async function POST(req: Request) {
     }
 
     if (action === "import_rooms_csv") {
-      const { rows } = body as {
+      const { pgId, rows } = body as {
+        pgId?: string;
         rows: {
           roomNumber: string;
           floor?: string;
@@ -858,6 +932,7 @@ export async function POST(req: Request) {
       let tenantsAdded = 0;
       let skipped = 0;
       const baseTs = Date.now();
+      const targetPgId = pgId || db.pgClients[0]?.id;
 
       rows.forEach((raw, idx) => {
         const roomNo = String(raw.roomNumber || "").trim();
@@ -867,7 +942,9 @@ export async function POST(req: Request) {
         }
 
         let room = db.rooms.find(
-          (r) => r.number.trim().toLowerCase() === roomNo.toLowerCase()
+          (r) =>
+            (!targetPgId || !r.pgId || r.pgId === targetPgId) &&
+            r.number.trim().toLowerCase() === roomNo.toLowerCase()
         );
 
         if (!room) {
@@ -877,6 +954,7 @@ export async function POST(req: Request) {
           const prevM = Number(raw.prevMeter) || 0;
           room = {
             id: `r${baseTs}_${idx}`,
+            pgId: targetPgId,
             number: roomNo,
             floor: String(raw.floor || "").trim(),
             type: isNonAc ? "Non-AC" : "AC",
@@ -904,6 +982,7 @@ export async function POST(req: Request) {
           const bedLetter = String.fromCharCode(65 + inRoom.length);
           db.tenants.push({
             id: `t${baseTs}_${idx}`,
+            pgId: targetPgId,
             name: tName,
             phone: tPhone,
             roomId: room.id,

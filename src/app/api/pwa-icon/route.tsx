@@ -15,7 +15,7 @@ export function GET(req: NextRequest) {
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          background: "#0F172A",
+          background: "#FFFFFF",
           borderRadius: Math.round(dim * 0.22),
         }}
       >
@@ -28,21 +28,21 @@ export function GET(req: NextRequest) {
         >
           <path
             d="M46 25C43.3 18 36.4 13 28.4 13C18 13 9.5 21.5 9.5 31.9C9.5 42.3 18 50.8 28.4 50.8C35.1 50.8 41 47.3 44.3 42"
-            stroke="#10B981"
+            stroke="#00A859"
             strokeWidth="7.5"
             strokeLinecap="butt"
           />
           <path
-            d="M22.5 31.5L31.5 39.5L53 16.5"
-            stroke="#10B981"
-            strokeWidth="7"
+            d="M21 31.5L31 40L52.5 17"
+            stroke="#00A859"
+            strokeWidth="7.5"
             strokeLinecap="square"
             strokeLinejoin="miter"
           />
           <path
-            d="M34.5 37L46 50"
-            stroke="#10B981"
-            strokeWidth="7"
+            d="M34 37.5L45.5 49.5"
+            stroke="#00A859"
+            strokeWidth="7.5"
             strokeLinecap="square"
           />
         </svg>

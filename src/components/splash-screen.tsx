@@ -28,7 +28,8 @@ export function SplashScreen({ children }: { children: React.ReactNode }) {
     if (
       path.startsWith("/pay") ||
       path.startsWith("/notice") ||
-      path.startsWith("/complete-profile")
+      path.startsWith("/complete-profile") ||
+      path.startsWith("/welcome")
     ) {
       setVisible(false);
       return;

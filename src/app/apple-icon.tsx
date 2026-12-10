@@ -16,7 +16,7 @@ export default function AppleIcon() {
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          background: "#0F172A",
+          background: "#FFFFFF",
         }}
       >
         <svg
@@ -28,20 +28,20 @@ export default function AppleIcon() {
         >
           <path
             d="M46 25C43.3 18 36.4 13 28.4 13C18 13 9.5 21.5 9.5 31.9C9.5 42.3 18 50.8 28.4 50.8C35.1 50.8 41 47.3 44.3 42"
-            stroke="#10B981"
+            stroke="#059669"
             strokeWidth="7.5"
             strokeLinecap="butt"
           />
           <path
             d="M22.5 31.5L31.5 39.5L53 16.5"
-            stroke="#10B981"
+            stroke="#059669"
             strokeWidth="7"
             strokeLinecap="square"
             strokeLinejoin="miter"
           />
           <path
             d="M34.5 37L46 50"
-            stroke="#10B981"
+            stroke="#059669"
             strokeWidth="7"
             strokeLinecap="square"
           />

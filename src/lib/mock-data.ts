@@ -3,6 +3,7 @@ export type MealResponseStatus = "eating" | "skip" | "pending";
 
 export interface Tenant {
   id: string;
+  pgId?: string;
   name: string;
   phone: string;
   roomId: string;
@@ -31,6 +32,7 @@ export interface Tenant {
 
 export interface Room {
   id: string;
+  pgId?: string;
   number: string;
   floor: string;
   type: "AC" | "Non-AC";

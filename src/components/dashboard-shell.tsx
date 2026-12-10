@@ -9,6 +9,7 @@ import {
   Bot,
   CalendarDays,
   ChefHat,
+  ChevronDown,
   CreditCard,
   Ellipsis,
   Flag,
@@ -169,6 +170,8 @@ export function DashboardShell() {
   const [tenants, setTenants] = React.useState<Tenant[]>([]);
   const [rooms, setRooms] = React.useState<Room[]>([]);
   const [weeklyMenu, setWeeklyMenu] = React.useState<DayMenu[]>(EMPTY_MENU);
+  const [pgMenus, setPgMenus] = React.useState<Record<string, DayMenu[]>>({});
+  const [selectedPgId, setSelectedPgId] = React.useState<string>("");
   const [quickDishes, setQuickDishes] =
     React.useState<Record<MealType, string[]>>(QUICK_DISHES);
   const [mealTimings, setMealTimings] = React.useState<
@@ -206,6 +209,7 @@ export function DashboardShell() {
       rooms?: Room[];
       tenants?: Tenant[];
       weeklyMenu?: DayMenu[];
+      pgMenus?: Record<string, DayMenu[]>;
       quickDishes?: Record<MealType, string[]>;
       mealTimings?: Record<MealType, MealScheduleConfig>;
       paymentHistory?: PaymentRecord[];
@@ -225,6 +229,9 @@ export function DashboardShell() {
       if (Array.isArray(db.tenants)) setTenants(db.tenants);
       if (Array.isArray(db.weeklyMenu) && db.weeklyMenu.length === 7) {
         setWeeklyMenu(db.weeklyMenu);
+      }
+      if (db.pgMenus && typeof db.pgMenus === "object") {
+        setPgMenus(db.pgMenus);
       }
       if (db.quickDishes) setQuickDishes(db.quickDishes);
       if (db.mealTimings) setMealTimings(db.mealTimings);
@@ -309,10 +316,24 @@ export function DashboardShell() {
 
   const handleUpdateMenu = (day: string, meal: MealType, value: string) => {
     const mealKey = meal.toLowerCase() as "breakfast" | "lunch" | "dinner";
+    if (matchedPg?.id) {
+      setPgMenus((prev) => {
+        const base =
+          prev[matchedPg.id]?.length === 7
+            ? prev[matchedPg.id]
+            : weeklyMenu;
+        return {
+          ...prev,
+          [matchedPg.id]: base.map((m) =>
+            m.day === day ? { ...m, [mealKey]: value } : m
+          ),
+        };
+      });
+    }
     setWeeklyMenu((prev) =>
       prev.map((m) => (m.day === day ? { ...m, [mealKey]: value } : m))
     );
-    mutateStore("update_menu", { day, meal, value });
+    mutateStore("update_menu", { pgId: matchedPg?.id, day, meal, value });
   };
 
   const handleAddQuickDish = (meal: MealType, dish: string) => {
@@ -340,7 +361,7 @@ export function DashboardShell() {
     rentPerBed: number;
     prevMeter: number;
   }) => {
-    mutateStore("add_room", room);
+    mutateStore("add_room", { ...room, pgId: matchedPg?.id });
   };
 
   const handleEditRoom = (room: {
@@ -355,7 +376,7 @@ export function DashboardShell() {
   };
 
   const handleAddTenant = (tenant: TenantFormPayload) => {
-    mutateStore("add_tenant", { ...tenant });
+    mutateStore("add_tenant", { ...tenant, pgId: matchedPg?.id });
     if (tenant.depositAmount && tenant.depositAmount > 0) {
       const room = rooms.find((r) => r.id === tenant.roomId);
       const depositDate =
@@ -553,7 +574,7 @@ export function DashboardShell() {
     phone: string;
     role: ChefMember["role"];
   }) => {
-    mutateStore("add_chef", chef);
+    mutateStore("add_chef", { ...chef, pgId: matchedPg?.id });
   };
 
   const handleToggleChef = (id: string) => {
@@ -591,24 +612,6 @@ export function DashboardShell() {
     }
   };
 
-  const q = searchQuery.trim().toLowerCase();
-  const filteredTenants = q
-    ? tenants.filter(
-        (t) =>
-          t.name.toLowerCase().includes(q) ||
-          t.roomNumber.toLowerCase().includes(q) ||
-          t.phone.toLowerCase().includes(q)
-      )
-    : tenants;
-
-  const todayMenu = {
-    breakfast: weeklyMenu[0].breakfast,
-    lunch: weeklyMenu[0].lunch,
-    dinner: weeklyMenu[0].dinner,
-  };
-
-  const pendingRentCount = tenants.filter((t) => t.billStatus !== "paid").length;
-
   const [loggedInPhone, setLoggedInPhone] = React.useState("");
   React.useEffect(() => {
     let active = true;
@@ -618,7 +621,7 @@ export function DashboardShell() {
         const data = await res.json();
         if (!active) return;
         if (!res.ok || !data.authenticated) {
-          router.replace("/login");
+          router.replace("/welcome");
           return;
         }
         setLoggedInPhone(data.phone || "");
@@ -629,7 +632,7 @@ export function DashboardShell() {
         }
         setAuthChecked(true);
       } catch {
-        if (active) router.replace("/login");
+        if (active) router.replace("/welcome");
       }
     })();
     return () => {
@@ -638,12 +641,75 @@ export function DashboardShell() {
   }, [router]);
 
   const normalizedPhone = loggedInPhone.replace(/\D/g, "").slice(-10);
+  const ownerPgs = React.useMemo(() => {
+    if (!normalizedPhone) return pgClients;
+    const matches = pgClients.filter(
+      (c) => c.ownerPhone.replace(/\D/g, "").slice(-10) === normalizedPhone
+    );
+    return matches.length > 0 ? matches : pgClients;
+  }, [pgClients, normalizedPhone]);
+
   const matchedPg =
-    (normalizedPhone
-      ? pgClients.find(
-          (c) => c.ownerPhone.replace(/\D/g, "").slice(-10) === normalizedPhone
-        )
-      : undefined) || pgClients[0];
+    ownerPgs.find((c) => c.id === selectedPgId) || ownerPgs[0];
+
+  const primaryPgId = pgClients[0]?.id;
+  const belongsToActivePg = React.useCallback(
+    (itemPgId?: string) => {
+      if (!matchedPg) return true;
+      if (!itemPgId) return matchedPg.id === primaryPgId;
+      return itemPgId === matchedPg.id;
+    },
+    [matchedPg, primaryPgId]
+  );
+
+  const pgRooms = React.useMemo(
+    () => rooms.filter((r) => belongsToActivePg(r.pgId)),
+    [rooms, belongsToActivePg]
+  );
+  const pgTenants = React.useMemo(
+    () => tenants.filter((t) => belongsToActivePg(t.pgId)),
+    [tenants, belongsToActivePg]
+  );
+  const pgChefs = React.useMemo(
+    () => chefs.filter((c) => belongsToActivePg(c.pgId)),
+    [chefs, belongsToActivePg]
+  );
+  const pgStaff = React.useMemo(
+    () => staff.filter((s) => belongsToActivePg(s.pgId)),
+    [staff, belongsToActivePg]
+  );
+  const pgPaymentHistory = React.useMemo(
+    () => paymentHistory.filter((p) => belongsToActivePg(p.pgId)),
+    [paymentHistory, belongsToActivePg]
+  );
+  const pgPaymentProofs = React.useMemo(
+    () => paymentProofs.filter((p) => belongsToActivePg(p.pgId)),
+    [paymentProofs, belongsToActivePg]
+  );
+  const activeWeeklyMenu = React.useMemo(() => {
+    if (matchedPg && pgMenus[matchedPg.id]?.length === 7) {
+      return pgMenus[matchedPg.id];
+    }
+    return weeklyMenu;
+  }, [matchedPg, pgMenus, weeklyMenu]);
+
+  const q = searchQuery.trim().toLowerCase();
+  const filteredTenants = q
+    ? pgTenants.filter(
+        (t) =>
+          t.name.toLowerCase().includes(q) ||
+          t.roomNumber.toLowerCase().includes(q) ||
+          t.phone.toLowerCase().includes(q)
+      )
+    : pgTenants;
+
+  const todayMenu = {
+    breakfast: activeWeeklyMenu[0]?.breakfast || "",
+    lunch: activeWeeklyMenu[0]?.lunch || "",
+    dinner: activeWeeklyMenu[0]?.dinner || "",
+  };
+
+  const pendingRentCount = pgTenants.filter((t) => t.billStatus !== "paid").length;
 
   const activePgName = matchedPg?.name || "No PG Linked Yet";
   const activePgArea = matchedPg?.area || "Onboard via /onboard";
@@ -949,17 +1015,45 @@ export function DashboardShell() {
             ))}
           </div>
 
-          {/* Fernly Swirl Bottom Card */}
-          <div className="fy-swirl mx-4 mt-5 shrink-0 rounded-[20px] p-4">
-            <span className="grid h-7 w-7 place-items-center rounded-full bg-[#eef6f1] text-[#071a10]">
-              <Flag className="h-3.5 w-3.5" />
-            </span>
-            <p className="mt-3 truncate text-[18px] font-medium leading-[1.15] tracking-[-0.02em]">
-              {activePgName}
+          {/* Fernly Swirl Bottom Card with PG Switcher */}
+          <div className="fy-swirl mx-4 mt-5 shrink-0 space-y-2.5 rounded-[20px] p-4">
+            <div className="flex items-center justify-between gap-2">
+              <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-[#eef6f1] text-[#071a10]">
+                <Flag className="h-3.5 w-3.5" />
+              </span>
+              {ownerPgs.length > 1 && (
+                <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[10.5px] font-semibold leading-tight text-[#eef6f1]">
+                  {ownerPgs.length} PGs
+                </span>
+              )}
+            </div>
+
+            {ownerPgs.length > 1 ? (
+              <div className="relative">
+                <select
+                  value={matchedPg?.id || ""}
+                  onChange={(e) => setSelectedPgId(e.target.value)}
+                  aria-label="Switch PG building"
+                  className="h-9 w-full cursor-pointer appearance-none rounded-xl bg-white/12 pl-3 pr-8 text-[13.5px] font-semibold text-[#eef6f1] outline-none transition-colors hover:bg-white/18 focus-visible:ring-1 focus-visible:ring-white/40"
+                >
+                  {ownerPgs.map((c) => (
+                    <option key={c.id} value={c.id} className="text-slate-900">
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 h-4 w-4 -translate-y-1/2 text-[#d7ece0]" />
+              </div>
+            ) : (
+              <p className="truncate text-[17px] font-semibold leading-[1.2] tracking-[-0.02em] text-[#eef6f1]">
+                {activePgName}
+              </p>
+            )}
+
+            <p className="text-[11.5px] leading-tight text-[#b9d4c3]">
+              {pgTenants.length} active tenants · Cutoff 6 PM
             </p>
-            <p className="mt-1 text-xs text-[#b9d4c3]">
-              {tenants.length} active tenants · Cutoff 6 PM
-            </p>
+
             <button
               type="button"
               onClick={async () => {
@@ -971,7 +1065,7 @@ export function DashboardShell() {
                 }
                 router.push("/login");
               }}
-              className="mt-3.5 flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-full bg-[var(--fy-800)] px-3 text-xs font-semibold text-[#eef6f1] transition-colors hover:bg-[var(--fy-700)]"
+              className="flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-full bg-[var(--fy-800)] px-3 text-xs font-semibold text-[#eef6f1] transition-colors hover:bg-[var(--fy-700)]"
             >
               <LogOut className="h-3.5 w-3.5 shrink-0" />
               <span>Switch Account</span>
@@ -983,9 +1077,24 @@ export function DashboardShell() {
         <div className="flex min-w-0 flex-1 flex-col gap-2.5 sm:gap-[14px] lg:min-h-0">
           {/* Floating Rounded Top Header (Clean on Mobile & Desktop) */}
           <header className="flex flex-col gap-2.5 rounded-[22px] bg-muted p-3 sm:flex-row sm:items-center sm:gap-3 sm:rounded-[26px] sm:px-4 sm:py-3">
-            {/* Row 1 on mobile: Logo + Theme/Bell */}
+            {/* Row 1 on mobile: Logo + PG Switcher + Theme/Bell */}
             <div className="flex w-full items-center justify-between gap-2 sm:w-auto sm:justify-start lg:hidden">
               <QwinBotLogo size="sm" />
+
+              {ownerPgs.length > 1 && (
+                <select
+                  value={matchedPg?.id || ""}
+                  onChange={(e) => setSelectedPgId(e.target.value)}
+                  aria-label="Switch PG"
+                  className="max-w-[130px] truncate rounded-full border border-border bg-card px-2.5 py-1 text-xs font-semibold text-foreground outline-none"
+                >
+                  {ownerPgs.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              )}
 
               {/* Mobile-only Theme + Bell */}
               <div className="flex items-center gap-1.5 sm:hidden">
@@ -1079,7 +1188,7 @@ export function DashboardShell() {
                 {ownerTab === "overview" && (
                       <OverviewView
                         tenants={filteredTenants}
-                        rooms={rooms}
+                        rooms={pgRooms}
                         todayMenu={todayMenu}
                         onSimulateResponse={handleSimulateResponse}
                         onNavigate={(tab) => setOwnerTab(tab)}
@@ -1087,7 +1196,7 @@ export function DashboardShell() {
                     )}
                     {ownerTab === "menu" && (
                       <MenuView
-                        weeklyMenu={weeklyMenu}
+                        weeklyMenu={activeWeeklyMenu}
                         quickDishes={quickDishes}
                         mealTimings={mealTimings}
                         pgName={activePgName}
@@ -1106,10 +1215,10 @@ export function DashboardShell() {
                       <ChefView
                         pgName={activePgName}
                         ownerPhone={matchedPg?.ownerPhone}
-                        tenants={tenants}
+                        tenants={pgTenants}
                         todayMenu={todayMenu}
-                        chefs={chefs}
-                        staff={staff}
+                        chefs={pgChefs}
+                        staff={pgStaff}
                         isStarterPlan={isStarterPlan}
                         chefAutoSend={chefAutoSend}
                         chefCutoffTime={chefCutoffTime}
@@ -1118,7 +1227,10 @@ export function DashboardShell() {
                         onToggleChef={handleToggleChef}
                         onDeleteChef={handleDeleteChef}
                         onAddStaff={(member) =>
-                          mutateStore("add_staff", member)
+                          mutateStore("add_staff", {
+                            ...member,
+                            pgId: matchedPg?.id,
+                          })
                         }
                         onToggleStaff={(id) =>
                           mutateStore("toggle_staff", { id })
@@ -1131,7 +1243,7 @@ export function DashboardShell() {
                     )}
                     {ownerTab === "rooms" && (
                       <RoomsView
-                        rooms={rooms}
+                        rooms={pgRooms}
                         tenants={filteredTenants}
                         pgName={activePgName}
                         rentDueDay={matchedPg?.profile?.rentDueDay ?? 8}
@@ -1147,6 +1259,7 @@ export function DashboardShell() {
                             headers: { "Content-Type": "application/json" },
                             body: JSON.stringify({
                               action: "import_rooms_csv",
+                              pgId: matchedPg?.id,
                               rows,
                             }),
                           });
@@ -1172,9 +1285,9 @@ export function DashboardShell() {
                           matchedPg?.profile?.guestPlateRate ?? 80
                         }
                         ownerPhone={matchedPg?.ownerPhone}
-                        rooms={rooms}
+                        rooms={pgRooms}
                         tenants={filteredTenants}
-                        paymentHistory={paymentHistory}
+                        paymentHistory={pgPaymentHistory}
                         onUpdateTenant={async (payload) => {
                           await mutateStore("update_tenant", payload);
                         }}
@@ -1182,10 +1295,10 @@ export function DashboardShell() {
                     )}
                     {ownerTab === "billing" && (
                       <BillingView
-                        rooms={rooms}
+                        rooms={pgRooms}
                         tenants={filteredTenants}
-                        paymentHistory={paymentHistory}
-                        paymentProofs={paymentProofs}
+                        paymentHistory={pgPaymentHistory}
+                        paymentProofs={pgPaymentProofs}
                         pgName={activePgName}
                         rentDueDay={matchedPg?.profile?.rentDueDay ?? 8}
                         lateFeeEnabled={
@@ -1244,15 +1357,8 @@ export function DashboardShell() {
                     {ownerTab === "subscription" && (
                       <OwnerSubscriptionView
                         pg={matchedPg}
-                        ownerPgs={
-                          matchedPg
-                            ? pgClients.filter(
-                                (c) =>
-                                  c.ownerPhone === matchedPg.ownerPhone ||
-                                  c.id === matchedPg.id
-                              )
-                            : pgClients
-                        }
+                        ownerPgs={ownerPgs}
+                        isStarterPlan={isStarterPlan}
                         plans={plans}
                         requests={subscriptionRequests}
                         adminPaymentSettings={adminPaymentSettings}
