@@ -27,23 +27,23 @@ export function GET(req: NextRequest) {
           xmlns="http://www.w3.org/2000/svg"
         >
           <path
-            d="M46 25C43.3 18 36.4 13 28.4 13C18 13 9.5 21.5 9.5 31.9C9.5 42.3 18 50.8 28.4 50.8C35.1 50.8 41 47.3 44.3 42"
+            d="M44.5 22.5A17 17 0 1 0 44.5 41.5"
             stroke="#00A859"
-            strokeWidth="7.5"
-            strokeLinecap="butt"
+            strokeWidth="6.5"
+            strokeLinecap="round"
           />
           <path
-            d="M21 31.5L31 40L52.5 17"
+            d="M22.5 31.5L29.5 38.5L47.5 19.5"
             stroke="#00A859"
-            strokeWidth="7.5"
-            strokeLinecap="square"
-            strokeLinejoin="miter"
+            strokeWidth="6.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
           />
           <path
-            d="M34 37.5L45.5 49.5"
+            d="M34.5 37.5L44.5 47.5"
             stroke="#00A859"
-            strokeWidth="7.5"
-            strokeLinecap="square"
+            strokeWidth="6.5"
+            strokeLinecap="round"
           />
         </svg>
       </div>
