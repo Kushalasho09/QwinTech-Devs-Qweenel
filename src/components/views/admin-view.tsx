@@ -13,6 +13,7 @@ import {
   Play,
   Plus,
   QrCode,
+  Trash2,
   X,
 } from "lucide-react";
 import {
@@ -33,6 +34,7 @@ interface AdminViewProps {
   clients: PgClient[];
   onToggleBot: (id: string) => void;
   onSetStatus: (id: string, status: SubStatus) => void;
+  onDeleteClient: (id: string) => void;
   onAddClient: (client: Omit<PgClient, "id" | "joinedAt">) => void;
   searchQuery: string;
 }
@@ -41,6 +43,7 @@ export function AdminView({
   clients,
   onToggleBot,
   onSetStatus,
+  onDeleteClient,
   onAddClient,
   searchQuery,
 }: AdminViewProps) {
@@ -334,6 +337,23 @@ export function AdminView({
                         Resume
                       </Button>
                     )}
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        if (
+                          window.confirm(
+                            `Delete "${client.name}" permanently? This will remove all rooms, tenants, and requests for this PG.`
+                          )
+                        ) {
+                          onDeleteClient(client.id);
+                        }
+                      }}
+                      className="h-8 px-2.5 text-xs text-red-600 hover:bg-red-50"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Delete
+                    </Button>
                   </div>
 
                   <Switch
@@ -450,6 +470,23 @@ export function AdminView({
                           Resume
                         </Button>
                       )}
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          if (
+                            window.confirm(
+                              `Delete "${client.name}" permanently? This will remove all rooms, tenants, and requests for this PG.`
+                            )
+                          ) {
+                            onDeleteClient(client.id);
+                          }
+                        }}
+                        className="h-7 px-2 text-[11px] text-red-600 hover:bg-red-50"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                        Delete
+                      </Button>
                     </div>
                   </td>
                   <td className="py-3 text-right">

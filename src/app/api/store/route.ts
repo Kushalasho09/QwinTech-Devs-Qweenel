@@ -21,8 +21,38 @@ export async function POST(req: Request) {
     const db = readDb();
     const { action } = body as { action: string };
 
+    if (action === "check_pg_phone") {
+      const target10 = String(body.phone || "")
+        .replace(/\D/g, "")
+        .slice(-10);
+      const exists =
+        target10.length === 10 &&
+        db.pgClients.some(
+          (c) => String(c.ownerPhone || "").replace(/\D/g, "").slice(-10) === target10
+        );
+      return NextResponse.json({ exists });
+    }
+
     if (action === "onboard_pg") {
       const client = body.client as Omit<PgClient, "id" | "joinedAt">;
+      const target10 = String(client.ownerPhone || "")
+        .replace(/\D/g, "")
+        .slice(-10);
+      if (
+        target10.length === 10 &&
+        db.pgClients.some(
+          (c) => String(c.ownerPhone || "").replace(/\D/g, "").slice(-10) === target10
+        )
+      ) {
+        return NextResponse.json(
+          {
+            ok: false,
+            duplicate: true,
+            error: "Number already exists. Please register with a new number.",
+          },
+          { status: 409 }
+        );
+      }
       const generatedPasscode =
         client.passcode?.trim() ||
         String(Math.floor(1000 + Math.random() * 9000));
@@ -70,6 +100,22 @@ export async function POST(req: Request) {
             }
           : c
       );
+      writeDb(db);
+      return NextResponse.json({ ok: true, db });
+    }
+
+    if (action === "delete_pg") {
+      const { id } = body as { id: string };
+      db.pgClients = db.pgClients.filter((c) => c.id !== id);
+      db.rooms = db.rooms.filter((r) => r.pgId !== id);
+      db.tenants = db.tenants.filter((t) => t.pgId !== id);
+      db.complaints = db.complaints.filter((c) => c.pgId !== id);
+      db.subscriptionRequests = db.subscriptionRequests.filter(
+        (r) => r.pgId !== id
+      );
+      if (db.pgMenus && db.pgMenus[id]) {
+        delete db.pgMenus[id];
+      }
       writeDb(db);
       return NextResponse.json({ ok: true, db });
     }

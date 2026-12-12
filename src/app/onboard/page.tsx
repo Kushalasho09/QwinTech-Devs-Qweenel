@@ -56,7 +56,19 @@ export default function OnboardPage() {
   const [waCheckStatus, setWaCheckStatus] = React.useState<
     "idle" | "checking" | "available" | "unavailable" | "offline"
   >("idle");
+  const [phoneExists, setPhoneExists] = React.useState(false);
+  const [snackbar, setSnackbar] = React.useState<string | null>(null);
   const [onboardingTemplate, setOnboardingTemplate] = React.useState<string>("");
+
+  const showDuplicatePhoneAlert = () => {
+    const msg = "Number already exists. Please register with a new number.";
+    setPhone("+91 ");
+    setWaCheckStatus("idle");
+    setPhoneExists(false);
+    setPhoneError(msg);
+    setSnackbar(msg);
+    setTimeout(() => setSnackbar(null), 4500);
+  };
 
   React.useEffect(() => {
     fetch("/api/store", { cache: "no-store" })
@@ -73,18 +85,29 @@ export default function OnboardPage() {
     const digits = phone.replace(/\D/g, "").slice(-10);
     if (digits.length < 10 || validateIndianMobile(phone, true)) {
       setWaCheckStatus("idle");
+      setPhoneExists(false);
       return;
     }
     setWaCheckStatus("checking");
     const timer = setTimeout(async () => {
       try {
-        const res = await fetch("/api/whatsapp", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "check-number", phone }),
-        });
-        const data = await res.json();
-        if (!res.ok || data.connected === false) {
+        const [dbRes, waRes] = await Promise.all([
+          fetch("/api/store", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "check_pg_phone", phone }),
+          }),
+          fetch("/api/whatsapp", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "check-number", phone }),
+          }),
+        ]);
+        const dbData = await dbRes.json().catch(() => ({}));
+        setPhoneExists(Boolean(dbData.exists));
+
+        const data = await waRes.json().catch(() => ({}));
+        if (!waRes.ok || data.connected === false) {
           setWaCheckStatus("offline");
         } else if (data.available === true) {
           setWaCheckStatus("available");
@@ -169,6 +192,10 @@ export default function OnboardPage() {
       setPhoneError(err);
       return;
     }
+    if (phoneExists) {
+      showDuplicatePhoneAlert();
+      return;
+    }
     if (waCheckStatus === "unavailable") {
       setPhoneError("This number is not available on WhatsApp.");
       return;
@@ -193,7 +220,7 @@ export default function OnboardPage() {
 
     try {
       // Persist to server-side database (/api/store) so Admin sees it from any device
-      await fetch("/api/store", {
+      const storeRes = await fetch("/api/store", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -213,6 +240,10 @@ export default function OnboardPage() {
           },
         }),
       });
+      if (storeRes.status === 409) {
+        showDuplicatePhoneAlert();
+        return;
+      }
 
       // Automatically send 4-digit login code from Qweenel's linked company WhatsApp number
       const defaultTemplate = [
@@ -402,17 +433,22 @@ export default function OnboardPage() {
                       {phoneError}
                     </span>
                   )}
-                  {!phoneError && waCheckStatus === "checking" && (
+                  {!phoneError && phoneExists && (
+                    <span className="text-[11px] font-semibold text-red-600">
+                      ✕ Number already exists. Please register with a new number.
+                    </span>
+                  )}
+                  {!phoneError && !phoneExists && waCheckStatus === "checking" && (
                     <span className="text-[11px] font-normal text-muted-foreground">
                       Checking WhatsApp availability...
                     </span>
                   )}
-                  {!phoneError && waCheckStatus === "available" && (
+                  {!phoneError && !phoneExists && waCheckStatus === "available" && (
                     <span className="text-[11px] font-semibold text-[var(--fy-mark)]">
                       ✓ Available on WhatsApp
                     </span>
                   )}
-                  {!phoneError && waCheckStatus === "unavailable" && (
+                  {!phoneError && !phoneExists && waCheckStatus === "unavailable" && (
                     <span className="text-[11px] font-semibold text-red-600">
                       ✕ Not available on WhatsApp
                     </span>
@@ -492,6 +528,15 @@ export default function OnboardPage() {
           <span>Free OpenStreetMap Lookup</span>
         </div>
       </div>
+
+      {snackbar && (
+        <div
+          role="alert"
+          className="fixed bottom-5 left-1/2 z-50 w-[calc(100%-32px)] max-w-[420px] -translate-x-1/2 rounded-2xl border border-red-200 bg-red-600 px-4 py-3 text-center text-xs font-semibold text-white shadow-xl"
+        >
+          {snackbar}
+        </div>
+      )}
     </div>
   );
 }

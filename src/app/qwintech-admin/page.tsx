@@ -127,6 +127,21 @@ export default function QwintechAdminPage() {
     }
   };
 
+  const handleDeletePg = async (id: string) => {
+    const res = await fetch("/api/store", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "delete_pg", id }),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data.db?.pgClients) setPgClients(data.db.pgClients);
+      if (Array.isArray(data.db?.subscriptionRequests)) {
+        setSubscriptionRequests(data.db.subscriptionRequests);
+      }
+    }
+  };
+
   const handleSavePlans = async (nextPlans: SubscriptionPlan[]) => {
     const res = await fetch("/api/store", {
       method: "POST",
@@ -332,6 +347,7 @@ export default function QwintechAdminPage() {
               clients={pgClients}
               onToggleBot={handleTogglePgBot}
               onSetStatus={handleSetPgStatus}
+              onDeleteClient={handleDeletePg}
               onAddClient={handleAddPgClient}
               searchQuery={searchQuery}
             />
