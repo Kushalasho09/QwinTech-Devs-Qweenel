@@ -2,13 +2,12 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { motion } from "motion/react";
 import {
   ArrowRight,
   Building2,
-  Check,
   CheckCircle2,
-  Copy,
   LocateFixed,
   MapPin,
   Phone,
@@ -30,7 +29,9 @@ interface OsmSuggestion {
 }
 
 export default function OnboardPage() {
+  const router = useRouter();
   const [pgName, setPgName] = React.useState("");
+  const [submitting, setSubmitting] = React.useState(false);
   const [ownerName, setOwnerName] = React.useState("");
   const [phone, setPhone] = React.useState("+91 ");
   const [phoneError, setPhoneError] = React.useState<string | null>(null);
@@ -52,7 +53,50 @@ export default function OnboardPage() {
   const [waStatus, setWaStatus] = React.useState<
     "sending" | "sent" | "not_linked"
   >("sending");
-  const [copied, setCopied] = React.useState(false);
+  const [waCheckStatus, setWaCheckStatus] = React.useState<
+    "idle" | "checking" | "available" | "unavailable" | "offline"
+  >("idle");
+  const [onboardingTemplate, setOnboardingTemplate] = React.useState<string>("");
+
+  React.useEffect(() => {
+    fetch("/api/store", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((db) => {
+        if (db?.onboardingMessageTemplate) {
+          setOnboardingTemplate(db.onboardingMessageTemplate);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  React.useEffect(() => {
+    const digits = phone.replace(/\D/g, "").slice(-10);
+    if (digits.length < 10 || validateIndianMobile(phone, true)) {
+      setWaCheckStatus("idle");
+      return;
+    }
+    setWaCheckStatus("checking");
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch("/api/whatsapp", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "check-number", phone }),
+        });
+        const data = await res.json();
+        if (!res.ok || data.connected === false) {
+          setWaCheckStatus("offline");
+        } else if (data.available === true) {
+          setWaCheckStatus("available");
+        } else {
+          setWaCheckStatus("unavailable");
+        }
+      } catch {
+        setWaCheckStatus("offline");
+      }
+    }, 450);
+    return () => clearTimeout(timer);
+  }, [phone]);
 
   // Free OpenStreetMap Nominatim autocomplete (0 API key, 0 cost)
   React.useEffect(() => {
@@ -115,7 +159,7 @@ export default function OnboardPage() {
     );
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!pgName.trim() || !ownerName.trim() || !phone.trim() || !address.trim()) {
       return;
@@ -125,8 +169,13 @@ export default function OnboardPage() {
       setPhoneError(err);
       return;
     }
+    if (waCheckStatus === "unavailable") {
+      setPhoneError("This number is not available on WhatsApp.");
+      return;
+    }
 
-    const tempPass = `QB-${Math.floor(1000 + Math.random() * 9000)}`;
+    setSubmitting(true);
+    const tempPass = String(Math.floor(1000 + Math.random() * 9000));
     const newPg = {
       id: `pg${Date.now()}`,
       name: pgName.trim(),
@@ -142,72 +191,92 @@ export default function OnboardPage() {
       joinedAt: "Just now",
     };
 
-    // Persist to server-side database (/api/store) so Admin sees it from any device
-    fetch("/api/store", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "onboard_pg",
-        client: {
-          name: newPg.name,
-          area: newPg.area,
-          ownerName: newPg.ownerName,
-          ownerPhone: newPg.ownerPhone,
-          passcode: tempPass,
-          beds: 0,
-          plan: "Trial",
-          monthlyFee: 0,
-          status: "pending",
-          botOnline: false,
-          groupLinked: "Pending Group Link",
-        },
-      }),
-    }).catch(() => {});
-
-    setCreatedCreds({
-      pgName: newPg.name,
-      ownerName: newPg.ownerName,
-      phone: newPg.ownerPhone,
-      tempPass,
-    });
-
-    // Automatically send login details from Qweenel's linked extra WhatsApp number
-    setWaStatus("sending");
-    const welcomeMsg = [
-      `Welcome to *Qweenel* (by Qwintech Devs)!`,
-      ``,
-      `Hi ${newPg.ownerName}, your PG *${newPg.name}* is ready on a 14-Day Free Trial.`,
-      ``,
-      `*Login URL:* ${window.location.origin}/login`,
-      `*WhatsApp Number:* ${newPg.ownerPhone}`,
-      `*Temp Passcode:* ${tempPass}`,
-      ``,
-      `Login karke apna menu aur rooms setup kar sakte hain.`,
-    ].join("\n");
-
-    fetch("/api/whatsapp", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "send-dm",
-        phone: newPg.ownerPhone,
-        message: welcomeMsg,
-      }),
-    })
-      .then((res) => {
-        setWaStatus(res.ok ? "sent" : "not_linked");
-      })
-      .catch(() => {
-        setWaStatus("not_linked");
+    try {
+      // Persist to server-side database (/api/store) so Admin sees it from any device
+      await fetch("/api/store", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "onboard_pg",
+          client: {
+            name: newPg.name,
+            area: newPg.area,
+            ownerName: newPg.ownerName,
+            ownerPhone: newPg.ownerPhone,
+            passcode: tempPass,
+            beds: 0,
+            plan: "Trial",
+            monthlyFee: 0,
+            status: "pending",
+            botOnline: false,
+            groupLinked: "Pending Group Link",
+          },
+        }),
       });
-  };
 
-  const handleCopy = () => {
-    if (!createdCreds) return;
-    const text = `Qweenel Login (${createdCreds.pgName})\nURL: ${window.location.origin}/login\nPhone: ${createdCreds.phone}\nTemp Passcode: ${createdCreds.tempPass}`;
-    navigator.clipboard?.writeText(text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+      // Automatically send 4-digit login code from Qweenel's linked company WhatsApp number
+      const defaultTemplate = [
+        `Welcome to *Qweenel*, {{ownerName}}!`,
+        ``,
+        `Your PG *{{pgName}}* is now registered on a 14-Day Free Trial.`,
+        ``,
+        `*Login URL:* ${window.location.origin}/login`,
+        `*WhatsApp Number:* {{phone}}`,
+        `*4-Digit Login Code:* *{{code}}*`,
+        ``,
+        `Login karke apna PG profile, rooms aur WhatsApp automation setup karein.`,
+      ].join("\n");
+
+      const welcomeMsg = (onboardingTemplate || defaultTemplate)
+        .replaceAll("{{ownerName}}", newPg.ownerName)
+        .replaceAll("{{pgName}}", newPg.name)
+        .replaceAll("{{phone}}", newPg.ownerPhone)
+        .replaceAll("{{code}}", tempPass)
+        .replaceAll("{{area}}", newPg.area);
+
+      fetch("/api/whatsapp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "send-dm",
+          phone: newPg.ownerPhone,
+          message: welcomeMsg,
+        }),
+      }).catch(() => {});
+
+      // Auto-authenticate owner and land directly in dashboard
+      const authRes = await fetch("/api/owner-auth", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          phone: newPg.ownerPhone,
+          passcode: tempPass,
+        }),
+      });
+
+      if (authRes.ok) {
+        router.push("/");
+        return;
+      }
+
+      setCreatedCreds({
+        pgName: newPg.name,
+        ownerName: newPg.ownerName,
+        phone: newPg.ownerPhone,
+        tempPass,
+      });
+      setWaStatus("sent");
+    } catch {
+      setCreatedCreds({
+        pgName: newPg.name,
+        ownerName: newPg.ownerName,
+        phone: newPg.ownerPhone,
+        tempPass,
+      });
+      setWaStatus("not_linked");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -231,30 +300,19 @@ export default function OnboardPage() {
                 <CheckCircle2 className="h-6 w-6" />
               </div>
               <h1 className="mt-4 text-[24px] font-semibold tracking-[-0.03em]">
-                Profile Created
+                Check Your WhatsApp
               </h1>
               <p className="mt-1 text-sm text-muted-foreground">
-                {createdCreds.pgName} is ready. Share these temporary login
-                details with {createdCreds.ownerName}:
+                {createdCreds.pgName} is registered! Your 4-digit login code has
+                been sent to{" "}
+                <span className="font-mono font-semibold text-foreground">
+                  {createdCreds.phone}
+                </span>{" "}
+                on WhatsApp.
               </p>
 
-              <div className="mt-4 space-y-2 rounded-[14px] bg-muted p-4 text-xs">
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">WhatsApp Number</span>
-                  <span className="font-mono font-semibold">
-                    {createdCreds.phone}
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Temp Passcode</span>
-                  <span className="font-mono text-sm font-bold text-[var(--fy-text)]">
-                    {createdCreds.tempPass}
-                  </span>
-                </div>
-              </div>
-
               <div
-                className={`mt-3 rounded-xl px-3.5 py-2.5 text-xs font-medium ${
+                className={`mt-4 rounded-xl px-3.5 py-3 text-xs font-medium ${
                   waStatus === "sent"
                     ? "bg-[var(--fy-soft)] text-[var(--fy-text)]"
                     : waStatus === "sending"
@@ -263,27 +321,14 @@ export default function OnboardPage() {
                 }`}
               >
                 {waStatus === "sending" &&
-                  `Sending login details to ${createdCreds.phone} on WhatsApp...`}
+                  `Sending 4-digit login code to ${createdCreds.phone} on WhatsApp...`}
                 {waStatus === "sent" &&
-                  `Login details sent to ${createdCreds.phone} on WhatsApp!`}
+                  `4-digit login code delivered to ${createdCreds.phone} on WhatsApp! Use it as your OTP on the login page.`}
                 {waStatus === "not_linked" &&
-                  "Qweenel sender WhatsApp is not linked yet — copy & share details below."}
+                  `Company WhatsApp sender is currently offline. Your temporary 4-digit code is ${createdCreds.tempPass}.`}
               </div>
 
               <div className="mt-5 flex flex-col gap-2.5">
-                <Button variant="outline" onClick={handleCopy}>
-                  {copied ? (
-                    <>
-                      <Check className="h-4 w-4" />
-                      Copied Details
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="h-4 w-4" />
-                      Copy Login Details
-                    </>
-                  )}
-                </Button>
                 <Link href="/login" className="w-full">
                   <Button className="w-full">
                     Go to Login
@@ -357,6 +402,21 @@ export default function OnboardPage() {
                       {phoneError}
                     </span>
                   )}
+                  {!phoneError && waCheckStatus === "checking" && (
+                    <span className="text-[11px] font-normal text-muted-foreground">
+                      Checking WhatsApp availability...
+                    </span>
+                  )}
+                  {!phoneError && waCheckStatus === "available" && (
+                    <span className="text-[11px] font-semibold text-[var(--fy-mark)]">
+                      ✓ Available on WhatsApp
+                    </span>
+                  )}
+                  {!phoneError && waCheckStatus === "unavailable" && (
+                    <span className="text-[11px] font-semibold text-red-600">
+                      ✕ Not available on WhatsApp
+                    </span>
+                  )}
                 </label>
 
                 <div className="space-y-1.5">
@@ -415,8 +475,8 @@ export default function OnboardPage() {
                   )}
                 </div>
 
-                <Button type="submit" className="w-full">
-                  Create PG Profile
+                <Button type="submit" disabled={submitting} className="w-full">
+                  {submitting ? "Creating PG Profile..." : "Create PG Profile"}
                   <ArrowRight className="h-4 w-4" />
                 </Button>
               </form>

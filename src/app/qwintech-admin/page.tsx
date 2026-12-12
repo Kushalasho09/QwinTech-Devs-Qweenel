@@ -7,12 +7,14 @@ import {
   Building2,
   ClipboardCheck,
   CreditCard,
+  IndianRupee,
   LogOut,
   Search,
   ShieldCheck,
 } from "lucide-react";
 import { QwinBotLogo } from "@/components/qwinbot-logo";
 import { QwintechFooter } from "@/components/qwintech-footer";
+import { AdminPaymentsView } from "@/components/views/admin-payments-view";
 import { AdminView } from "@/components/views/admin-view";
 import { ApprovalsView } from "@/components/views/approvals-view";
 import { BotView } from "@/components/views/bot-view";
@@ -21,6 +23,7 @@ import { Badge, Button, Input } from "@/components/ui/primitives";
 import type { PgClient, SubStatus } from "@/lib/admin-mock-data";
 import type {
   AdminPaymentSettings,
+  RazorpayPaymentLog,
   SubscriptionPlan,
   SubscriptionRequest,
 } from "@/lib/db";
@@ -30,13 +33,16 @@ export default function QwintechAdminPage() {
   const [checking, setChecking] = React.useState(true);
   const [authenticated, setAuthenticated] = React.useState(false);
 
-  const [tab, setTab] = React.useState<"pgs" | "approvals" | "plans" | "bot">(
-    "pgs"
-  );
+  const [tab, setTab] = React.useState<
+    "pgs" | "approvals" | "payments" | "plans" | "bot"
+  >("pgs");
   const [pgClients, setPgClients] = React.useState<PgClient[]>([]);
   const [plans, setPlans] = React.useState<SubscriptionPlan[]>([]);
   const [subscriptionRequests, setSubscriptionRequests] = React.useState<
     SubscriptionRequest[]
+  >([]);
+  const [razorpayPayments, setRazorpayPayments] = React.useState<
+    RazorpayPaymentLog[]
   >([]);
   const [adminPaymentSettings, setAdminPaymentSettings] =
     React.useState<AdminPaymentSettings>({
@@ -55,6 +61,9 @@ export default function QwintechAdminPage() {
         if (Array.isArray(db.plans)) setPlans(db.plans);
         if (Array.isArray(db.subscriptionRequests)) {
           setSubscriptionRequests(db.subscriptionRequests);
+        }
+        if (Array.isArray(db.razorpayPayments)) {
+          setRazorpayPayments(db.razorpayPayments);
         }
         if (db.adminPaymentSettings) {
           setAdminPaymentSettings(db.adminPaymentSettings);
@@ -253,6 +262,20 @@ export default function QwintechAdminPage() {
               </button>
               <button
                 type="button"
+                onClick={() => setTab("payments")}
+                className={`inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-full px-2.5 text-[11px] font-semibold transition-all sm:px-3 sm:text-xs ${
+                  tab === "payments"
+                    ? "fy-primary"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <IndianRupee className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">
+                  Payments ({razorpayPayments.length})
+                </span>
+              </button>
+              <button
+                type="button"
                 onClick={() => setTab("plans")}
                 className={`inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-full px-2.5 text-[11px] font-semibold transition-all sm:px-3 sm:text-xs ${
                   tab === "plans"
@@ -353,6 +376,9 @@ export default function QwintechAdminPage() {
               }}
             />
           )}
+          {tab === "payments" && (
+            <AdminPaymentsView payments={razorpayPayments} />
+          )}
           {tab === "plans" && (
             <PlansView
               plans={plans}
@@ -360,7 +386,7 @@ export default function QwintechAdminPage() {
               onResetPlans={handleResetPlans}
             />
           )}
-          {tab === "bot" && <BotView />}
+          {tab === "bot" && <BotView isAdmin />}
           <QwintechFooter />
         </main>
       </div>

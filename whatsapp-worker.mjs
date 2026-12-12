@@ -343,6 +343,37 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  if (req.method === "POST" && url === "/check-number") {
+    try {
+      const { phone, slot } = await readJson(req);
+      const preferred = slot ? resolveSlotKey(slot) : activeSender;
+      const fallback = preferred === "owner" ? "dedicated" : "owner";
+      const s =
+        slots[preferred]?.sock && slots[preferred]?.status === "connected"
+          ? slots[preferred]
+          : slots[fallback]?.sock && slots[fallback]?.status === "connected"
+            ? slots[fallback]
+            : null;
+      if (!s) {
+        return sendJson(res, 200, { connected: false, available: null });
+      }
+      const digits = String(phone || "").replace(/\D/g, "");
+      if (digits.length < 10) {
+        return sendJson(res, 400, { error: "Valid phone number is required." });
+      }
+      const normalized = digits.length === 10 ? `91${digits}` : digits;
+      const result = await s.sock.onWhatsApp(normalized);
+      const match = Array.isArray(result) ? result[0] : null;
+      return sendJson(res, 200, {
+        connected: true,
+        available: Boolean(match?.exists),
+        jid: match?.jid || null,
+      });
+    } catch (err) {
+      return sendJson(res, 500, { error: String(err?.message || err) });
+    }
+  }
+
   sendJson(res, 404, { error: "Not found" });
 });
 

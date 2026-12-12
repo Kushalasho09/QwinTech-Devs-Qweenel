@@ -25,7 +25,7 @@ export async function POST(req: Request) {
       const client = body.client as Omit<PgClient, "id" | "joinedAt">;
       const generatedPasscode =
         client.passcode?.trim() ||
-        `QB-${Math.floor(1000 + Math.random() * 9000)}`;
+        String(Math.floor(1000 + Math.random() * 9000));
       const now = new Date();
       const trialDays = client.status === "active" ? 30 : 7;
       const expiresAt = new Date(
@@ -1016,6 +1016,14 @@ export async function POST(req: Request) {
         skipped,
         db,
       });
+    }
+
+    if (action === "update_onboarding_template") {
+      const template =
+        typeof body.template === "string" ? body.template.trim() : "";
+      db.onboardingMessageTemplate = template;
+      writeDb(db);
+      return NextResponse.json({ ok: true, db });
     }
 
     return NextResponse.json({ error: "Unknown action" }, { status: 400 });

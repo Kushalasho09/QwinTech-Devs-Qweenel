@@ -65,6 +65,7 @@ import { ProfileView } from "@/components/views/profile-view";
 import { OwnerSubscriptionView } from "@/components/views/owner-subscription-view";
 import { ComplaintsView } from "@/components/views/complaints-view";
 import { QwinBotLogo } from "@/components/qwinbot-logo";
+import { PwaInstallPrompt } from "@/components/pwa-install-prompt";
 import { QwintechFooter } from "@/components/qwintech-footer";
 import {
   ExpandingIconTabs,
@@ -1560,6 +1561,7 @@ export function DashboardShell() {
           }
         />
       </nav>
+      <PwaInstallPrompt />
     </div>
   );
 }

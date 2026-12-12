@@ -122,6 +122,23 @@ export interface AdminPaymentSettings {
   qrDataUrl?: string;
 }
 
+export interface RazorpayPaymentLog {
+  id: string;
+  orderId: string;
+  paymentId: string;
+  amount: number;
+  currency: string;
+  mode: "test" | "live";
+  status: "paid" | "failed";
+  pgId?: string;
+  pgName?: string;
+  ownerName?: string;
+  ownerPhone?: string;
+  planId?: string;
+  planName?: string;
+  createdAt: string;
+}
+
 export interface QwinBotDb {
   pgClients: PgClient[];
   rooms: Room[];
@@ -135,12 +152,14 @@ export interface QwinBotDb {
   plans: SubscriptionPlan[];
   subscriptionRequests: SubscriptionRequest[];
   adminPaymentSettings: AdminPaymentSettings;
+  razorpayPayments?: RazorpayPaymentLog[];
   complaints: ComplaintRecord[];
   chefs: ChefMember[];
   staff: StaffMember[];
   chefAutoSend: boolean;
   chefCutoffTime: string;
   chefMessageTemplate: string;
+  onboardingMessageTemplate?: string;
 }
 
 const DATA_DIR = path.join(process.cwd(), "data");
@@ -222,6 +241,16 @@ export const DEFAULT_ADMIN_PAYMENT: AdminPaymentSettings = {
   qrDataUrl: "",
 };
 
+export const DEFAULT_ONBOARDING_MESSAGE_TEMPLATE = `Welcome to *Qweenel*, {{ownerName}}!
+
+Your PG *{{pgName}}* is now registered on a 14-Day Free Trial.
+
+*Login URL:* https://qweenel.in/login
+*WhatsApp Number:* {{phone}}
+*4-Digit Login Code:* *{{code}}*
+
+Login karke apna PG profile, rooms aur WhatsApp automation setup karein.`;
+
 const INITIAL_EMPTY_DB: QwinBotDb = {
   pgClients: [],
   rooms: [],
@@ -234,12 +263,14 @@ const INITIAL_EMPTY_DB: QwinBotDb = {
   plans: structuredClone(DEFAULT_PLANS),
   subscriptionRequests: [],
   adminPaymentSettings: structuredClone(DEFAULT_ADMIN_PAYMENT),
+  razorpayPayments: [],
   complaints: [],
   chefs: [],
   staff: [],
   chefAutoSend: true,
   chefCutoffTime: "18:00",
   chefMessageTemplate: "",
+  onboardingMessageTemplate: DEFAULT_ONBOARDING_MESSAGE_TEMPLATE,
 };
 
 export function readDb(): QwinBotDb {
@@ -303,6 +334,9 @@ export function readDb(): QwinBotDb {
       subscriptionRequests: Array.isArray(parsed.subscriptionRequests)
         ? parsed.subscriptionRequests
         : [],
+      razorpayPayments: Array.isArray(parsed.razorpayPayments)
+        ? parsed.razorpayPayments
+        : [],
       adminPaymentSettings: parsed.adminPaymentSettings?.upiId
         ? {
             upiId: parsed.adminPaymentSettings.upiId,
@@ -324,6 +358,11 @@ export function readDb(): QwinBotDb {
         typeof parsed.chefMessageTemplate === "string"
           ? parsed.chefMessageTemplate
           : "",
+      onboardingMessageTemplate:
+        typeof parsed.onboardingMessageTemplate === "string" &&
+        parsed.onboardingMessageTemplate.trim()
+          ? parsed.onboardingMessageTemplate
+          : DEFAULT_ONBOARDING_MESSAGE_TEMPLATE,
     };
     if (promoted) {
       fs.writeFileSync(DB_PATH, JSON.stringify(result, null, 2));

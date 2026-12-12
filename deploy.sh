@@ -17,6 +17,6 @@ rsync -avz --delete \
   "$LOCAL_DIR/" "$SERVER:$REMOTE_DIR/"
 
 echo "Building & restarting on server..."
-ssh "$SERVER" "cd $REMOTE_DIR && npm install && npm run build && pm2 restart qwinbot-web"
+ssh "$SERVER" "cd $REMOTE_DIR && npm install && npm run build && pm2 restart all"
 
 echo "Live! -> https://qweenel.in"

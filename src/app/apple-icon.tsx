@@ -20,30 +20,21 @@ export default function AppleIcon() {
         }}
       >
         <svg
-          width="124"
-          height="124"
+          width="136"
+          height="136"
           viewBox="0 0 64 64"
           fill="none"
           xmlns="http://www.w3.org/2000/svg"
         >
           <path
-            d="M44.5 22.5A17 17 0 1 0 44.5 41.5"
-            stroke="#00A859"
-            strokeWidth="6.5"
-            strokeLinecap="round"
+            d="M39.3 21.8A15.25 15.25 0 1 0 38.5 43.2"
+            stroke="#00A651"
+            strokeWidth="7.5"
+            strokeLinecap="butt"
           />
           <path
-            d="M22.5 31.5L29.5 38.5L47.5 19.5"
-            stroke="#00A859"
-            strokeWidth="6.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-          <path
-            d="M34.5 37.5L44.5 47.5"
-            stroke="#00A859"
-            strokeWidth="6.5"
-            strokeLinecap="round"
+            d="M21 29H29.5L33.5 33.5L48.5 15H56L37 37L46 48H38.5L21 29Z"
+            fill="#00A651"
           />
         </svg>
       </div>

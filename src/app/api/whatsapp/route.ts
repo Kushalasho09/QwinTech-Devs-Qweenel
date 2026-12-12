@@ -32,7 +32,8 @@ export async function POST(req: Request) {
         | "set-active-sender"
         | "send-poll"
         | "send-group"
-        | "send-dm";
+        | "send-dm"
+        | "check-number";
       [key: string]: unknown;
     };
 
@@ -44,6 +45,7 @@ export async function POST(req: Request) {
       "send-poll",
       "send-group",
       "send-dm",
+      "check-number",
     ];
     if (!allowed.includes(action)) {
       return NextResponse.json({ error: "Invalid action" }, { status: 400 });

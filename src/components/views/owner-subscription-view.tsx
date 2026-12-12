@@ -34,6 +34,33 @@ import type {
   SubscriptionRequest,
 } from "@/lib/db";
 
+interface RazorpaySuccessResponse {
+  razorpay_payment_id: string;
+  razorpay_order_id: string;
+  razorpay_signature: string;
+}
+
+interface RazorpayFailureResponse {
+  error?: {
+    description?: string;
+    reason?: string;
+  };
+}
+
+interface RazorpayInstance {
+  open: () => void;
+  on: (
+    event: "payment.failed",
+    handler: (response: RazorpayFailureResponse) => void
+  ) => void;
+}
+
+declare global {
+  interface Window {
+    Razorpay?: new (options: Record<string, unknown>) => RazorpayInstance;
+  }
+}
+
 interface OwnerSubscriptionViewProps {
   pg?: PgClient;
   ownerPgs?: PgClient[];
@@ -200,6 +227,130 @@ export function OwnerSubscriptionView({
       setShowModal(false);
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const [razorpayLoading, setRazorpayLoading] = React.useState(false);
+
+  const handleRazorpayCheckout = async () => {
+    if (!selectedPgId || !selectedPlan) return;
+    const publicKey = process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
+    if (!publicKey) {
+      setFormError("Razorpay public key is not configured.");
+      return;
+    }
+    if (!window.Razorpay) {
+      setFormError(
+        "Razorpay checkout is still loading. Please try again in a moment."
+      );
+      return;
+    }
+
+    const effectivePgCount =
+      selectedPlan.id === "multi-pg" ? Math.max(2, pgCount) : 1;
+    const amountPaise = selectedPlan.priceMonthly * effectivePgCount * 100;
+    const targetPg = pgList.find((c) => c.id === selectedPgId);
+
+    setRazorpayLoading(true);
+    setFormError("");
+    try {
+      const orderRes = await fetch("/api/create-order", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          amount: amountPaise,
+          currency: "INR",
+          receipt: `sub_${selectedPgId}_${Date.now()}`.slice(0, 40),
+        }),
+      });
+      const orderData = await orderRes.json();
+      if (!orderRes.ok || !orderData.order_id) {
+        setFormError(
+          orderData.error || "Unable to initiate Razorpay order. Please retry."
+        );
+        setRazorpayLoading(false);
+        return;
+      }
+
+      const rzp = new window.Razorpay({
+        key: publicKey,
+        amount: orderData.amount,
+        currency: orderData.currency,
+        name: "Qweenel",
+        description: `${selectedPlan.name} (${effectivePgCount} PG)`,
+        image: "https://qweenel.in/api/pwa-icon?size=192",
+        order_id: orderData.order_id,
+        prefill: {
+          name: targetPg?.ownerName || "",
+          contact: targetPg?.ownerPhone || "",
+        },
+        theme: {
+          color: "#059669",
+        },
+        handler: async (response: RazorpaySuccessResponse) => {
+          try {
+            const verifyRes = await fetch("/api/verify-payment", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                razorpay_order_id: response.razorpay_order_id,
+                razorpay_payment_id: response.razorpay_payment_id,
+                razorpay_signature: response.razorpay_signature,
+                amount: selectedPlan.priceMonthly * effectivePgCount,
+                currency: "INR",
+                pgId: selectedPgId,
+                pgName: targetPg?.name || "",
+                ownerName: targetPg?.ownerName || "",
+                ownerPhone: targetPg?.ownerPhone || "",
+                planId: selectedPlan.id,
+                planName: selectedPlan.name,
+              }),
+            });
+            const verifyData = await verifyRes.json();
+            if (!verifyRes.ok || !verifyData.verified) {
+              setFormError(
+                verifyData.error ||
+                  "Payment signature verification failed. Please contact support."
+              );
+              setRazorpayLoading(false);
+              return;
+            }
+
+            await onRequestPlan({
+              pgId: selectedPgId,
+              planId: selectedPlan.id,
+              pgCount: effectivePgCount,
+              utrOrNote: `Razorpay Verified · ${response.razorpay_payment_id}`,
+              screenshotDataUrl: "",
+              screenshotFileName: "razorpay-verified",
+            });
+            setShowModal(false);
+          } catch {
+            setFormError("Payment verification failed. Please contact support.");
+          } finally {
+            setRazorpayLoading(false);
+          }
+        },
+        modal: {
+          ondismiss: () => {
+            setRazorpayLoading(false);
+            setFormError("Payment cancelled. You can retry anytime.");
+          },
+        },
+      });
+
+      rzp.on("payment.failed", (failure: RazorpayFailureResponse) => {
+        setRazorpayLoading(false);
+        setFormError(
+          failure.error?.description ||
+            "Payment failed. Please try another payment method."
+        );
+      });
+
+      rzp.open();
+    } catch {
+      setFormError("Network error while starting Razorpay checkout.");
+      setRazorpayLoading(false);
     }
   };
 
@@ -749,6 +900,31 @@ export function OwnerSubscriptionView({
                   />
                 </label>
               )}
+
+              {/* Instant Razorpay Checkout */}
+              <div className="space-y-2">
+                <Button
+                  type="button"
+                  onClick={handleRazorpayCheckout}
+                  disabled={razorpayLoading || submitting}
+                  className="w-full justify-center"
+                >
+                  <CreditCard className="h-4 w-4" />
+                  {razorpayLoading
+                    ? "Opening Razorpay..."
+                    : `Pay ₹${(
+                        selectedPlan.priceMonthly *
+                        (selectedPlan.id === "multi-pg"
+                          ? Math.max(2, pgCount)
+                          : 1)
+                      ).toLocaleString("en-IN")} with Razorpay`}
+                </Button>
+                <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
+                  <div className="h-px flex-1 bg-border" />
+                  <span>or pay via UPI &amp; upload screenshot</span>
+                  <div className="h-px flex-1 bg-border" />
+                </div>
+              </div>
 
               {/* Total Payable + Admin UPI ID + Uploaded QR */}
               <div className="space-y-3 rounded-2xl bg-muted/60 p-4">

@@ -77,10 +77,49 @@ const EMPTY_SLOT: WaSlotState = {
 export function BotView({
   ownerPhone,
   isStarterPlan = false,
+  isAdmin = false,
 }: {
   ownerPhone?: string;
   isStarterPlan?: boolean;
+  isAdmin?: boolean;
 }) {
+  const [onboardingTemplate, setOnboardingTemplate] = React.useState("");
+  const [savingTemplate, setSavingTemplate] = React.useState(false);
+  const [templateSaved, setTemplateSaved] = React.useState(false);
+
+  React.useEffect(() => {
+    if (!isAdmin) return;
+    fetch("/api/store", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((db) => {
+        if (typeof db?.onboardingMessageTemplate === "string") {
+          setOnboardingTemplate(db.onboardingMessageTemplate);
+        }
+      })
+      .catch(() => {});
+  }, [isAdmin]);
+
+  const handleSaveOnboardingTemplate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingTemplate(true);
+    setTemplateSaved(false);
+    try {
+      const res = await fetch("/api/store", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "update_onboarding_template",
+          template: onboardingTemplate,
+        }),
+      });
+      if (res.ok) {
+        setTemplateSaved(true);
+        setTimeout(() => setTemplateSaved(false), 3000);
+      }
+    } finally {
+      setSavingTemplate(false);
+    }
+  };
   const [wa, setWa] = React.useState<WaStatusResponse>({
     activeSender: "owner",
     slots: { owner: EMPTY_SLOT, dedicated: EMPTY_SLOT },
@@ -586,6 +625,61 @@ export function BotView({
           )}
         </CardContent>
       </Card>
+
+      {isAdmin && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <MessageSquare className="h-4 w-4 text-[var(--fy-mark)]" />
+              New PG Onboarding Message Template
+            </CardTitle>
+            <CardDescription>
+              Sent automatically from your connected WhatsApp number when a new
+              PG owner registers. Placeholders:{" "}
+              <code className="rounded bg-muted px-1 py-0.5 text-[11px]">
+                {"{{ownerName}}"}
+              </code>
+              ,{" "}
+              <code className="rounded bg-muted px-1 py-0.5 text-[11px]">
+                {"{{pgName}}"}
+              </code>
+              ,{" "}
+              <code className="rounded bg-muted px-1 py-0.5 text-[11px]">
+                {"{{code}}"}
+              </code>
+              ,{" "}
+              <code className="rounded bg-muted px-1 py-0.5 text-[11px]">
+                {"{{phone}}"}
+              </code>
+              ,{" "}
+              <code className="rounded bg-muted px-1 py-0.5 text-[11px]">
+                {"{{area}}"}
+              </code>
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <form onSubmit={handleSaveOnboardingTemplate} className="space-y-3">
+              <textarea
+                rows={6}
+                value={onboardingTemplate}
+                onChange={(e) => setOnboardingTemplate(e.target.value)}
+                placeholder="Welcome to *Qweenel*, {{ownerName}}! Your 4-digit code is *{{code}}*."
+                className="w-full rounded-xl border border-input bg-card p-3 text-xs leading-relaxed text-foreground outline-none focus:ring-2 focus:ring-ring"
+              />
+              <div className="flex items-center gap-3">
+                <Button type="submit" disabled={savingTemplate}>
+                  {savingTemplate ? "Saving..." : "Save Onboarding Template"}
+                </Button>
+                {templateSaved && (
+                  <span className="text-xs font-semibold text-[var(--fy-text)]">
+                    ✓ Template saved!
+                  </span>
+                )}
+              </div>
+            </form>
+          </CardContent>
+        </Card>
+      )}
     </div>
   );
 }

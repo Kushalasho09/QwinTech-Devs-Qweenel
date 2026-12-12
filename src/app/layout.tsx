@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Plus_Jakarta_Sans, Geist_Mono } from "next/font/google";
+import Script from "next/script";
 import { SplashScreen } from "@/components/splash-screen";
 import "./globals.css";
 
@@ -70,6 +71,10 @@ export default function RootLayout({
     >
       <body className="min-h-full bg-background text-foreground selection:bg-[var(--fy-soft)] selection:text-[var(--fy-text)]">
         <SplashScreen>{children}</SplashScreen>
+        <Script
+          src="https://checkout.razorpay.com/v1/checkout.js"
+          strategy="afterInteractive"
+        />
       </body>
     </html>
   );
