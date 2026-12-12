@@ -1354,6 +1354,7 @@ export function DashboardShell() {
                     )}
                     {ownerTab === "bot" && (
                       <BotView
+                        pgId={matchedPg?.id}
                         ownerPhone={matchedPg?.ownerPhone}
                         isStarterPlan={isStarterPlan}
                       />

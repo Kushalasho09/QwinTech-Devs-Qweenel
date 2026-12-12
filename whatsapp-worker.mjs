@@ -10,19 +10,14 @@ import makeWASocket, {
 } from "@whiskeysockets/baileys";
 
 const PORT = Number(process.env.WA_WORKER_PORT || 3001);
-const LEGACY_AUTH_DIR = path.join(process.cwd(), ".whatsapp-auth");
-const AUTH_DIRS = {
-  owner: path.join(process.cwd(), ".whatsapp-auth-owner"),
-  dedicated: path.join(process.cwd(), ".whatsapp-auth-dedicated"),
-};
 
-// Migrate legacy .whatsapp-auth to .whatsapp-auth-dedicated seamlessly
-if (fs.existsSync(LEGACY_AUTH_DIR) && !fs.existsSync(AUTH_DIRS.dedicated)) {
-  try {
-    fs.renameSync(LEGACY_AUTH_DIR, AUTH_DIRS.dedicated);
-  } catch {
-    // ignore if rename fails
-  }
+function sanitizeScope(raw) {
+  const cleaned = String(raw || "admin").replace(/[^a-zA-Z0-9_-]/g, "");
+  return cleaned || "admin";
+}
+
+function getAuthDir(scope, slotKey) {
+  return path.join(process.cwd(), `.whatsapp-auth-${scope}-${slotKey}`);
 }
 
 function createSlotState() {
@@ -30,29 +25,56 @@ function createSlotState() {
     sock: null,
     status: "disconnected", // disconnected | connecting | qr | connected
     qrDataUrl: null,
+    pairingCode: null,
     user: null,
     groups: [],
     lastError: null,
   };
 }
 
-const slots = {
-  owner: createSlotState(),
-  dedicated: createSlotState(),
-};
+const scopes = new Map();
 
-let activeSender = "owner";
-
-function resolveSlotKey(requested) {
-  if (requested === "owner" || requested === "dedicated") return requested;
-  if (slots[activeSender]?.status === "connected") return activeSender;
-  if (slots.owner.status === "connected") return "owner";
-  if (slots.dedicated.status === "connected") return "dedicated";
-  return activeSender;
+function getScope(rawScope) {
+  const key = sanitizeScope(rawScope);
+  if (!scopes.has(key)) {
+    scopes.set(key, {
+      key,
+      slots: {
+        owner: createSlotState(),
+        dedicated: createSlotState(),
+      },
+      activeSender: "owner",
+      activityLog: [],
+    });
+  }
+  return scopes.get(key);
 }
 
-async function refreshGroups(slotKey) {
-  const s = slots[slotKey];
+function logActivity(scopeObj, action, detail, slot = "") {
+  scopeObj.activityLog.unshift({
+    id: `act_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    action,
+    detail,
+    slot,
+    at: new Date().toISOString(),
+  });
+  if (scopeObj.activityLog.length > 25) {
+    scopeObj.activityLog.length = 25;
+  }
+}
+
+function resolveSlotKey(scopeObj, requested) {
+  if (requested === "owner" || requested === "dedicated") return requested;
+  if (scopeObj.slots[scopeObj.activeSender]?.status === "connected") {
+    return scopeObj.activeSender;
+  }
+  if (scopeObj.slots.owner.status === "connected") return "owner";
+  if (scopeObj.slots.dedicated.status === "connected") return "dedicated";
+  return scopeObj.activeSender;
+}
+
+async function refreshGroups(scopeObj, slotKey) {
+  const s = scopeObj.slots[slotKey];
   if (!s?.sock || s.status !== "connected") return;
   try {
     const map = await s.sock.groupFetchAllParticipating();
@@ -63,20 +85,39 @@ async function refreshGroups(slotKey) {
         size: g.participants?.length || 0,
       }))
       .sort((a, b) => a.subject.localeCompare(b.subject));
+    logActivity(
+      scopeObj,
+      "Synced Group Names",
+      `Fetched ${s.groups.length} group name(s) (no messages read)`,
+      slotKey
+    );
   } catch (err) {
     s.lastError = String(err?.message || err);
   }
 }
 
-async function startSocket(slotKey) {
-  const s = slots[slotKey];
-  const authDir = AUTH_DIRS[slotKey];
-  if (!s || !authDir) return;
-  if (s.status === "connecting" || s.status === "connected") return;
+async function startSocket(scopeObj, slotKey, pairingPhone = null) {
+  const s = scopeObj.slots[slotKey];
+  const authDir = getAuthDir(scopeObj.key, slotKey);
+  if (!s) return;
+  if (s.status === "connecting" || s.status === "connected") {
+    if (pairingPhone && s.sock && !s.sock.authState?.creds?.registered) {
+      const code = await s.sock.requestPairingCode(pairingPhone);
+      s.pairingCode = code;
+      logActivity(
+        scopeObj,
+        "Pairing Code Generated",
+        `8-digit link code generated for +${pairingPhone}`,
+        slotKey
+      );
+    }
+    return;
+  }
 
   s.status = "connecting";
   s.lastError = null;
   s.qrDataUrl = null;
+  s.pairingCode = null;
 
   try {
     const { state, saveCreds } = await useMultiFileAuthState(authDir);
@@ -87,8 +128,11 @@ async function startSocket(slotKey) {
       auth: state,
       logger: pino({ level: "silent" }),
       printQRInTerminal: false,
+      syncFullHistory: false,
+      markOnlineOnConnect: false,
+      getMessage: async () => undefined,
       browser: [
-        slotKey === "owner" ? "Qweenel Owner" : "Qweenel Dedicated",
+        slotKey === "owner" ? "Qweenel Send-Only" : "Qweenel Bot",
         "Chrome",
         "1.0.0",
       ],
@@ -96,10 +140,32 @@ async function startSocket(slotKey) {
 
     s.sock.ev.on("creds.update", saveCreds);
 
+    if (pairingPhone && !state.creds.registered) {
+      setTimeout(async () => {
+        try {
+          if (s.sock && s.status !== "connected") {
+            const rawCode = await s.sock.requestPairingCode(pairingPhone);
+            s.pairingCode =
+              rawCode?.length === 8
+                ? `${rawCode.slice(0, 4)}-${rawCode.slice(4)}`
+                : rawCode;
+            logActivity(
+              scopeObj,
+              "Pairing Code Generated",
+              `8-digit link code generated for +${pairingPhone}`,
+              slotKey
+            );
+          }
+        } catch (err) {
+          s.lastError = String(err?.message || err);
+        }
+      }, 1500);
+    }
+
     s.sock.ev.on("connection.update", async (update) => {
       const { connection, lastDisconnect, qr } = update;
 
-      if (qr) {
+      if (qr && !pairingPhone) {
         s.status = "qr";
         s.qrDataUrl = await QRCode.toDataURL(qr, {
           width: 280,
@@ -111,14 +177,21 @@ async function startSocket(slotKey) {
       if (connection === "open") {
         s.status = "connected";
         s.qrDataUrl = null;
+        s.pairingCode = null;
         s.user = {
           id: s.sock.user?.id || "",
           name: s.sock.user?.name || "WhatsApp Linked",
         };
-        if (slots[activeSender].status !== "connected") {
-          activeSender = slotKey;
+        if (scopeObj.slots[scopeObj.activeSender].status !== "connected") {
+          scopeObj.activeSender = slotKey;
         }
-        await refreshGroups(slotKey);
+        logActivity(
+          scopeObj,
+          "Session Connected",
+          `${s.user.name} linked in Send-Only mode (History sync OFF)`,
+          slotKey
+        );
+        await refreshGroups(scopeObj, slotKey);
       }
 
       if (connection === "close") {
@@ -126,12 +199,19 @@ async function startSocket(slotKey) {
         const shouldReconnect = code !== DisconnectReason.loggedOut;
         s.status = "disconnected";
         s.qrDataUrl = null;
+        s.pairingCode = null;
         s.user = null;
         if (shouldReconnect) {
-          setTimeout(() => startSocket(slotKey), 1500);
+          setTimeout(() => startSocket(scopeObj, slotKey), 1500);
         } else {
           fs.rmSync(authDir, { recursive: true, force: true });
           s.groups = [];
+          logActivity(
+            scopeObj,
+            "Session Wiped",
+            "WhatsApp unlinked & auth keys deleted from server",
+            slotKey
+          );
         }
       }
     });
@@ -145,6 +225,7 @@ function serializeSlot(s) {
   return {
     status: s.status,
     qrDataUrl: s.qrDataUrl,
+    pairingCode: s.pairingCode,
     user: s.user,
     groups: s.groups,
     lastError: s.lastError,
@@ -174,116 +255,171 @@ function sendJson(res, code, data) {
 }
 
 const server = http.createServer(async (req, res) => {
-  const url = req.url || "/";
+  const parsedUrl = new URL(req.url || "/", `http://localhost:${PORT}`);
+  const pathname = parsedUrl.pathname;
 
-  if (req.method === "GET" && url === "/status") {
-    const effective = resolveSlotKey();
-    const activeSlot = slots[effective];
+  if (req.method === "GET" && pathname === "/status") {
+    const scopeObj = getScope(parsedUrl.searchParams.get("scope"));
+    const effective = resolveSlotKey(scopeObj);
+    const activeSlot = scopeObj.slots[effective];
     return sendJson(res, 200, {
+      scope: scopeObj.key,
       activeSender: effective,
       slots: {
-        owner: serializeSlot(slots.owner),
-        dedicated: serializeSlot(slots.dedicated),
+        owner: serializeSlot(scopeObj.slots.owner),
+        dedicated: serializeSlot(scopeObj.slots.dedicated),
       },
-      // Backward-compatible top-level fields for WaSimulateModal
+      activityLog: scopeObj.activityLog,
       status: activeSlot.status,
       qrDataUrl: activeSlot.qrDataUrl,
+      pairingCode: activeSlot.pairingCode,
       user: activeSlot.user,
       groups: activeSlot.groups,
       lastError: activeSlot.lastError,
     });
   }
 
-  if (req.method === "POST" && url === "/connect") {
-    const { slot } = await readJson(req);
+  if (req.method === "POST" && pathname === "/connect") {
+    const { slot, scope } = await readJson(req);
+    const scopeObj = getScope(scope);
     const slotKey = slot === "dedicated" ? "dedicated" : "owner";
-    await startSocket(slotKey);
+    await startSocket(scopeObj, slotKey);
     return sendJson(res, 200, {
       ok: true,
       slot: slotKey,
-      status: slots[slotKey].status,
+      status: scopeObj.slots[slotKey].status,
     });
   }
 
-  if (req.method === "POST" && url === "/set-active-sender") {
-    const { slot } = await readJson(req);
+  if (req.method === "POST" && pathname === "/request-pairing-code") {
+    const { slot, scope, phone } = await readJson(req);
+    const scopeObj = getScope(scope);
+    const slotKey = slot === "dedicated" ? "dedicated" : "owner";
+    const digits = String(phone || "").replace(/\D/g, "");
+    if (digits.length < 10) {
+      return sendJson(res, 400, {
+        error: "Enter a valid 10-digit WhatsApp number.",
+      });
+    }
+    const normalized = digits.length === 10 ? `91${digits}` : digits;
+    // Reset disconnected/qr socket so pairing code attaches cleanly
+    const existing = scopeObj.slots[slotKey];
+    if (existing.sock && existing.status !== "connected") {
+      try {
+        existing.sock.end(undefined);
+      } catch {
+        // ignore
+      }
+      existing.sock = null;
+      existing.status = "disconnected";
+    }
+    await startSocket(scopeObj, slotKey, normalized);
+    return sendJson(res, 200, {
+      ok: true,
+      slot: slotKey,
+      status: scopeObj.slots[slotKey].status,
+      pairingCode: scopeObj.slots[slotKey].pairingCode,
+    });
+  }
+
+  if (req.method === "POST" && pathname === "/set-active-sender") {
+    const { slot, scope } = await readJson(req);
+    const scopeObj = getScope(scope);
     if (slot !== "owner" && slot !== "dedicated") {
       return sendJson(res, 400, { error: "Invalid sender slot." });
     }
-    activeSender = slot;
-    return sendJson(res, 200, { ok: true, activeSender });
+    scopeObj.activeSender = slot;
+    return sendJson(res, 200, { ok: true, activeSender: slot });
   }
 
-  if (req.method === "POST" && url === "/refresh-groups") {
-    const { slot } = await readJson(req);
-    const slotKey = resolveSlotKey(slot);
-    await refreshGroups(slotKey);
+  if (req.method === "POST" && pathname === "/refresh-groups") {
+    const { slot, scope } = await readJson(req);
+    const scopeObj = getScope(scope);
+    const slotKey = resolveSlotKey(scopeObj, slot);
+    await refreshGroups(scopeObj, slotKey);
     return sendJson(res, 200, {
       ok: true,
       slot: slotKey,
-      groups: slots[slotKey].groups,
+      groups: scopeObj.slots[slotKey].groups,
     });
   }
 
-  if (req.method === "POST" && url === "/disconnect") {
-    const { slot } = await readJson(req);
+  if (req.method === "POST" && pathname === "/disconnect") {
+    const { slot, scope } = await readJson(req);
+    const scopeObj = getScope(scope);
     const slotKey = slot === "dedicated" ? "dedicated" : "owner";
-    const s = slots[slotKey];
+    const s = scopeObj.slots[slotKey];
     try {
-      if (s.sock) await s.sock.logout();
+      await s.sock?.logout();
     } catch {
       // ignore if already closed
     }
     s.sock = null;
     s.status = "disconnected";
     s.qrDataUrl = null;
+    s.pairingCode = null;
     s.user = null;
     s.groups = [];
-    fs.rmSync(AUTH_DIRS[slotKey], { recursive: true, force: true });
-    if (activeSender === slotKey) {
-      const other = slotKey === "owner" ? "dedicated" : "owner";
-      if (slots[other].status === "connected") activeSender = other;
-    }
+    fs.rmSync(getAuthDir(scopeObj.key, slotKey), {
+      recursive: true,
+      force: true,
+    });
+    logActivity(
+      scopeObj,
+      "Session Wiped",
+      "Disconnected & deleted WhatsApp session keys",
+      slotKey
+    );
     return sendJson(res, 200, { ok: true, slot: slotKey });
   }
 
-  if (req.method === "POST" && url === "/send-poll") {
+  if (req.method === "POST" && pathname === "/send-poll") {
     try {
-      const { groupId, title, options, selectableCount, introMessage, slot } =
+      const { groupId, question, options, selectableCount, slot, scope } =
         await readJson(req);
-      const slotKey = resolveSlotKey(slot);
-      const s = slots[slotKey];
+      const scopeObj = getScope(scope);
+      const slotKey = resolveSlotKey(scopeObj, slot);
+      const s = scopeObj.slots[slotKey];
       if (!s?.sock || s.status !== "connected") {
         return sendJson(res, 400, {
           error: `WhatsApp (${slotKey}) is not connected yet.`,
         });
       }
-      if (!groupId || !title || !Array.isArray(options) || options.length < 2) {
+      if (!groupId || !question || !Array.isArray(options) || options.length < 2) {
         return sendJson(res, 400, {
-          error: "groupId, title, and at least 2 options are required.",
+          error: "groupId, question, and at least 2 options are required.",
         });
       }
-      if (introMessage) {
-        await s.sock.sendMessage(groupId, { text: String(introMessage) });
-      }
-      await s.sock.sendMessage(groupId, {
+      const result = await s.sock.sendMessage(groupId, {
         poll: {
-          name: title,
+          name: question,
           values: options,
-          selectableCount: Number(selectableCount) || options.length,
+          selectableCount: selectableCount || 1,
         },
       });
-      return sendJson(res, 200, { ok: true, sentFrom: slotKey });
+      const grp = s.groups.find((g) => g.id === groupId)?.subject || groupId;
+      logActivity(
+        scopeObj,
+        "Sent Meal Poll",
+        `"${question}" → ${grp}`,
+        slotKey
+      );
+      return sendJson(res, 200, {
+        ok: true,
+        messageId: result?.key?.id,
+        sentFrom: slotKey,
+      });
     } catch (err) {
       return sendJson(res, 500, { error: String(err?.message || err) });
     }
   }
 
-  if (req.method === "POST" && url === "/send-group") {
+  if (req.method === "POST" && pathname === "/send-group") {
     try {
-      const { groupId, message, imageDataUrl, slot } = await readJson(req);
-      const slotKey = resolveSlotKey(slot);
-      const s = slots[slotKey];
+      const { groupId, message, slot, scope } = await readJson(req);
+      const scopeObj = getScope(scope);
+      const slotKey = resolveSlotKey(scopeObj, slot);
+      const s = scopeObj.slots[slotKey];
       if (!s?.sock || s.status !== "connected") {
         return sendJson(res, 400, {
           error: `WhatsApp (${slotKey}) is not connected yet.`,
@@ -294,28 +430,21 @@ const server = http.createServer(async (req, res) => {
           error: "groupId and message are required.",
         });
       }
-      const match = String(imageDataUrl || "").match(
-        /^data:image\/[^;]+;base64,(.+)$/
-      );
-      if (match) {
-        await s.sock.sendMessage(groupId, {
-          image: Buffer.from(match[1], "base64"),
-          caption: message,
-        });
-      } else {
-        await s.sock.sendMessage(groupId, { text: message });
-      }
-      return sendJson(res, 200, { ok: true, groupId, sentFrom: slotKey });
+      await s.sock.sendMessage(groupId, { text: message });
+      const grp = s.groups.find((g) => g.id === groupId)?.subject || groupId;
+      logActivity(scopeObj, "Sent Group Message", `Broadcast → ${grp}`, slotKey);
+      return sendJson(res, 200, { ok: true, sentFrom: slotKey });
     } catch (err) {
       return sendJson(res, 500, { error: String(err?.message || err) });
     }
   }
 
-  if (req.method === "POST" && url === "/send-dm") {
+  if (req.method === "POST" && pathname === "/send-dm") {
     try {
-      const { phone, message, imageDataUrl, slot } = await readJson(req);
-      const slotKey = resolveSlotKey(slot);
-      const s = slots[slotKey];
+      const { phone, message, imageDataUrl, slot, scope } = await readJson(req);
+      const scopeObj = getScope(scope);
+      const slotKey = resolveSlotKey(scopeObj, slot);
+      const s = scopeObj.slots[slotKey];
       if (!s?.sock || s.status !== "connected") {
         return sendJson(res, 400, {
           error: `WhatsApp (${slotKey}) is not connected yet.`,
@@ -337,22 +466,31 @@ const server = http.createServer(async (req, res) => {
       } else {
         await s.sock.sendMessage(jid, { text: message });
       }
+      logActivity(
+        scopeObj,
+        "Sent Direct Message",
+        `Message → +${digits.slice(-10)}`,
+        slotKey
+      );
       return sendJson(res, 200, { ok: true, jid, sentFrom: slotKey });
     } catch (err) {
       return sendJson(res, 500, { error: String(err?.message || err) });
     }
   }
 
-  if (req.method === "POST" && url === "/check-number") {
+  if (req.method === "POST" && pathname === "/check-number") {
     try {
-      const { phone, slot } = await readJson(req);
-      const preferred = slot ? resolveSlotKey(slot) : activeSender;
+      const { phone, slot, scope } = await readJson(req);
+      const scopeObj = getScope(scope);
+      const preferred = slot ? resolveSlotKey(scopeObj, slot) : scopeObj.activeSender;
       const fallback = preferred === "owner" ? "dedicated" : "owner";
       const s =
-        slots[preferred]?.sock && slots[preferred]?.status === "connected"
-          ? slots[preferred]
-          : slots[fallback]?.sock && slots[fallback]?.status === "connected"
-            ? slots[fallback]
+        scopeObj.slots[preferred]?.sock &&
+        scopeObj.slots[preferred]?.status === "connected"
+          ? scopeObj.slots[preferred]
+          : scopeObj.slots[fallback]?.sock &&
+              scopeObj.slots[fallback]?.status === "connected"
+            ? scopeObj.slots[fallback]
             : null;
       if (!s) {
         return sendJson(res, 200, { connected: false, available: null });
@@ -379,14 +517,19 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, () => {
   console.log(`Qweenel WhatsApp Worker listening on http://localhost:${PORT}`);
-  if (fs.existsSync(AUTH_DIRS.owner)) {
-    startSocket("owner");
-  }
-  if (fs.existsSync(AUTH_DIRS.dedicated)) {
-    startSocket("dedicated");
-    if (!fs.existsSync(AUTH_DIRS.owner)) {
-      activeSender = "dedicated";
+  // Auto-resume any isolated scope sessions saved on disk
+  try {
+    const entries = fs.readdirSync(process.cwd());
+    for (const entry of entries) {
+      const m = entry.match(/^\.whatsapp-auth-(.+)-(owner|dedicated)$/);
+      if (m) {
+        const [, scopeKey, slotKey] = m;
+        const scopeObj = getScope(scopeKey);
+        startSocket(scopeObj, slotKey);
+      }
     }
+  } catch {
+    // ignore
   }
 
   const APP_URL = process.env.NEXT_PUBLIC_APP_URL || "http://127.0.0.1:3000";
@@ -394,18 +537,11 @@ server.listen(PORT, () => {
     try {
       await fetch(`${APP_URL}/api/subscription-reminders`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: "{}",
-      });
-      await fetch(`${APP_URL}/api/rent-reminders`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ origin: APP_URL }),
       });
     } catch {
       // ignore if Next.js server is still starting
     }
   };
-  setTimeout(triggerExpiryReminders, 20 * 1000);
-  setInterval(triggerExpiryReminders, 6 * 60 * 60 * 1000);
+  setTimeout(triggerExpiryReminders, 15000);
+  setInterval(triggerExpiryReminders, 60 * 60 * 1000);
 });

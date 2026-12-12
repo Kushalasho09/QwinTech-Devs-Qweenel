@@ -2,7 +2,11 @@
 
 import * as React from "react";
 import {
+  Activity,
+  Check,
   CheckCircle2,
+  Copy,
+  KeyRound,
   Loader2,
   Lock,
   LogOut,
@@ -48,19 +52,31 @@ type SlotStatus =
 interface WaSlotState {
   status: SlotStatus;
   qrDataUrl: string | null;
+  pairingCode?: string | null;
   user: { id: string; name: string } | null;
   groups: WaGroup[];
   lastError: string | null;
 }
 
+interface ActivityLogItem {
+  id: string;
+  action: string;
+  detail: string;
+  slot?: string;
+  at: string;
+}
+
 interface WaStatusResponse {
+  scope?: string;
   activeSender?: SlotKey;
   slots?: {
     owner: WaSlotState;
     dedicated: WaSlotState;
   };
+  activityLog?: ActivityLogItem[];
   status: SlotStatus;
   qrDataUrl: string | null;
+  pairingCode?: string | null;
   user: { id: string; name: string } | null;
   groups: WaGroup[];
   lastError: string | null;
@@ -69,20 +85,31 @@ interface WaStatusResponse {
 const EMPTY_SLOT: WaSlotState = {
   status: "disconnected",
   qrDataUrl: null,
+  pairingCode: null,
   user: null,
   groups: [],
   lastError: null,
 };
 
 export function BotView({
+  pgId,
   ownerPhone,
   isStarterPlan = false,
   isAdmin = false,
 }: {
+  pgId?: string;
   ownerPhone?: string;
   isStarterPlan?: boolean;
   isAdmin?: boolean;
 }) {
+  const scope = isAdmin ? "admin" : pgId || "";
+  const [pairingPhones, setPairingPhones] = React.useState<
+    Record<SlotKey, string>
+  >({
+    owner: ownerPhone || "+91 ",
+    dedicated: "+91 ",
+  });
+  const [copiedCode, setCopiedCode] = React.useState<SlotKey | null>(null);
   const [onboardingTemplate, setOnboardingTemplate] = React.useState("");
   const [savingTemplate, setSavingTemplate] = React.useState(false);
   const [templateSaved, setTemplateSaved] = React.useState(false);
@@ -148,7 +175,8 @@ export function BotView({
 
   const fetchStatus = React.useCallback(async () => {
     try {
-      const res = await fetch("/api/whatsapp", { cache: "no-store" });
+      const qs = scope ? `?scope=${encodeURIComponent(scope)}` : "";
+      const res = await fetch(`/api/whatsapp${qs}`, { cache: "no-store" });
       const data: WaStatusResponse = await res.json();
       setWa(data);
       if (data.groups?.length && !selectedGroupId) {
@@ -157,7 +185,7 @@ export function BotView({
     } catch {
       setWa((prev) => ({ ...prev, status: "worker_offline" }));
     }
-  }, [selectedGroupId]);
+  }, [selectedGroupId, scope]);
 
   React.useEffect(() => {
     fetchStatus();
@@ -172,7 +200,11 @@ export function BotView({
     const res = await fetch("/api/whatsapp", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action, ...payload }),
+      body: JSON.stringify({
+        action,
+        ...(scope ? { scope } : {}),
+        ...payload,
+      }),
     });
     const data = await res.json().catch(() => ({}));
     await fetchStatus();
@@ -328,6 +360,45 @@ export function BotView({
                 </Button>
               </div>
             </div>
+          ) : slot.pairingCode ? (
+            <div className="flex flex-col items-center gap-3 rounded-[16px] bg-muted p-4 text-center">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                8-Digit WhatsApp Link Code
+              </span>
+              <div className="flex items-center gap-2 rounded-2xl border border-emerald-500/30 bg-card px-5 py-3 shadow-xs">
+                <span className="font-mono text-2xl font-bold tracking-[0.2em] text-[var(--fy-text)]">
+                  {slot.pairingCode}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(
+                      slot.pairingCode?.replace(/-/g, "") || ""
+                    );
+                    setCopiedCode(slotKey);
+                    setTimeout(() => setCopiedCode(null), 2000);
+                  }}
+                  className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                  title="Copy code"
+                >
+                  {copiedCode === slotKey ? (
+                    <Check className="h-4 w-4 text-[var(--fy-mark)]" />
+                  ) : (
+                    <Copy className="h-4 w-4" />
+                  )}
+                </button>
+              </div>
+              <p className="max-w-[34ch] text-xs leading-relaxed text-muted-foreground">
+                On this same phone: Open <strong>WhatsApp → Linked Devices → Link a Device → Link with phone number instead</strong> and enter this code.
+              </p>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => callAction("disconnect", { slot: slotKey })}
+              >
+                Cancel / Switch to QR
+              </Button>
+            </div>
           ) : slot.status === "qr" && slot.qrDataUrl ? (
             <div className="flex flex-col items-center gap-3 rounded-[16px] bg-muted p-4 text-center">
               {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -339,6 +410,40 @@ export function BotView({
               <p className="text-xs text-muted-foreground">
                 Open WhatsApp → Settings → Linked Devices → Link a Device
               </p>
+              <div className="w-full border-t border-border/60 pt-3">
+                <p className="mb-2 text-[11px] font-medium text-muted-foreground">
+                  Using a single phone? Link with 8-digit code instead:
+                </p>
+                <div className="flex gap-2">
+                  <Input
+                    type="tel"
+                    value={pairingPhones[slotKey]}
+                    onChange={(e) =>
+                      setPairingPhones((prev) => ({
+                        ...prev,
+                        [slotKey]: formatIndianPhoneInput(e.target.value),
+                      }))
+                    }
+                    placeholder="+91 9825011204"
+                    className="h-8 font-mono text-xs"
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      callAction("request-pairing-code", {
+                        slot: slotKey,
+                        phone: pairingPhones[slotKey],
+                      })
+                    }
+                    className="h-8 shrink-0 text-xs"
+                  >
+                    <KeyRound className="h-3.5 w-3.5" />
+                    Get Code
+                  </Button>
+                </div>
+              </div>
             </div>
           ) : (
             <div className="flex flex-col items-center justify-center gap-3 rounded-[16px] bg-muted p-5 text-center">
@@ -346,7 +451,7 @@ export function BotView({
                 <>
                   <Loader2 className="h-7 w-7 animate-spin text-[var(--fy-mark)]" />
                   <p className="text-xs text-muted-foreground">
-                    Generating QR code for {title}...
+                    Connecting {title} (Send-Only mode)...
                   </p>
                 </>
               ) : (
@@ -354,8 +459,8 @@ export function BotView({
                   <QrCode className="h-9 w-9 text-muted-foreground" />
                   <p className="text-xs text-muted-foreground">
                     {wa.status === "worker_offline"
-                      ? "WhatsApp worker (port 3001) is offline. Click below to retry & generate QR."
-                      : `Link ${title} by scanning its own WhatsApp QR code.`}
+                      ? "WhatsApp worker (port 3001) is offline. Click below to retry."
+                      : `Link ${title} via QR scan or 8-digit pairing code (for single phone).`}
                   </p>
                   <Button
                     size="sm"
@@ -366,6 +471,40 @@ export function BotView({
                       ? `Reconnect & Generate QR`
                       : `Generate ${title} QR`}
                   </Button>
+                  <div className="w-full border-t border-border/60 pt-3">
+                    <p className="mb-2 text-[11px] font-medium text-muted-foreground">
+                      Same phone? Link with 8-Digit Pairing Code:
+                    </p>
+                    <div className="flex gap-2">
+                      <Input
+                        type="tel"
+                        value={pairingPhones[slotKey]}
+                        onChange={(e) =>
+                          setPairingPhones((prev) => ({
+                            ...prev,
+                            [slotKey]: formatIndianPhoneInput(e.target.value),
+                          }))
+                        }
+                        placeholder="+91 9825011204"
+                        className="h-8 font-mono text-xs"
+                      />
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() =>
+                          callAction("request-pairing-code", {
+                            slot: slotKey,
+                            phone: pairingPhones[slotKey],
+                          })
+                        }
+                        className="h-8 shrink-0 text-xs"
+                      >
+                        <KeyRound className="h-3.5 w-3.5" />
+                        Get Code
+                      </Button>
+                    </div>
+                  </div>
                 </>
               )}
             </div>
@@ -622,6 +761,54 @@ export function BotView({
             <p className="mt-2.5 text-xs font-medium text-[var(--fy-text)]">
               {dmFeedback}
             </p>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Live Bot Activity Log (Transparency & Privacy Audit) */}
+      <Card>
+        <CardHeader>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <CardTitle className="flex items-center gap-2">
+              <Activity className="h-4 w-4 text-[var(--fy-mark)]" />
+              Live Bot Activity Log
+            </CardTitle>
+            <Badge variant="emerald">History Sync OFF · Send-Only</Badge>
+          </div>
+          <CardDescription>
+            Every automated action performed by this isolated WhatsApp session is
+            logged here in real time. Personal DMs are never read or stored.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {!wa.activityLog || wa.activityLog.length === 0 ? (
+            <p className="rounded-xl bg-muted/60 px-3.5 py-3 text-xs text-muted-foreground">
+              No bot actions yet in this session. Connect via QR or 8-digit
+              pairing code to see live audit logs here.
+            </p>
+          ) : (
+            <div className="max-h-60 space-y-2 overflow-y-auto pr-1">
+              {wa.activityLog.map((item) => (
+                <div
+                  key={item.id}
+                  className="flex flex-col gap-1 rounded-xl border border-border/60 bg-muted/40 px-3.5 py-2.5 text-xs sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="min-w-0">
+                    <span className="font-semibold text-foreground">
+                      {item.action}
+                    </span>
+                    <span className="mx-1.5 text-muted-foreground">·</span>
+                    <span className="text-muted-foreground">{item.detail}</span>
+                  </div>
+                  <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
+                    {new Date(item.at).toLocaleTimeString("en-IN", {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}
+                  </span>
+                </div>
+              ))}
+            </div>
           )}
         </CardContent>
       </Card>
