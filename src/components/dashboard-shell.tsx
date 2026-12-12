@@ -845,8 +845,8 @@ export function DashboardShell() {
   const accountStatus = matchedPg?.status;
   if (
     accountStatus === "paused" ||
-    accountStatus === "pending" ||
-    accountStatus === "rejected"
+    accountStatus === "rejected" ||
+    (accountStatus === "pending" && matchedPg?.profileCompleted)
   ) {
     const title =
       accountStatus === "paused"
@@ -936,6 +936,9 @@ export function DashboardShell() {
         <div className="mx-auto w-full max-w-4xl">
           <QwintechFooter />
         </div>
+        {accountStatus === "pending" && (
+          <PwaInstallPrompt triggerOnApproval />
+        )}
       </div>
     );
   }

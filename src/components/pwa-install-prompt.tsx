@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Download, PlusSquare, Share, Smartphone, X } from "lucide-react";
+import { Download, PlusSquare, Share, X } from "lucide-react";
 import { Button, Card } from "@/components/ui/primitives";
 
 interface BeforeInstallPromptEvent extends Event {
@@ -11,7 +11,11 @@ interface BeforeInstallPromptEvent extends Event {
 
 const DISMISS_KEY = "qweenel_install_prompt_dismissed";
 
-export function PwaInstallPrompt() {
+export function PwaInstallPrompt({
+  triggerOnApproval = false,
+}: {
+  triggerOnApproval?: boolean;
+}) {
   const [visible, setVisible] = React.useState(false);
   const [isIos, setIsIos] = React.useState(false);
   const [deferredPrompt, setDeferredPrompt] =
@@ -39,13 +43,13 @@ export function PwaInstallPrompt() {
     const onBeforeInstall = (e: Event) => {
       e.preventDefault();
       setDeferredPrompt(e as BeforeInstallPromptEvent);
-      setVisible(true);
+      if (triggerOnApproval) setVisible(true);
     };
 
     window.addEventListener("beforeinstallprompt", onBeforeInstall);
 
-    if (ios || android) {
-      const timer = setTimeout(() => setVisible(true), 1200);
+    if (triggerOnApproval || ios || android) {
+      const timer = setTimeout(() => setVisible(true), 600);
       return () => {
         clearTimeout(timer);
         window.removeEventListener("beforeinstallprompt", onBeforeInstall);
@@ -55,7 +59,7 @@ export function PwaInstallPrompt() {
     return () => {
       window.removeEventListener("beforeinstallprompt", onBeforeInstall);
     };
-  }, []);
+  }, [triggerOnApproval]);
 
   const dismiss = () => {
     setVisible(false);
@@ -82,9 +86,12 @@ export function PwaInstallPrompt() {
       <Card className="w-full max-w-[400px] p-5 shadow-2xl">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[var(--fy-soft)] text-[var(--fy-mark)]">
-              <Smartphone className="h-5 w-5" />
-            </div>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/icon.svg"
+              alt="Qweenel"
+              className="h-11 w-11 shrink-0 rounded-2xl border border-border bg-white object-contain p-1 shadow-sm"
+            />
             <div>
               <h3 className="text-base font-semibold text-foreground">
                 Add Qweenel to Home Screen
