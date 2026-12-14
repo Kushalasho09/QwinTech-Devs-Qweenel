@@ -4,15 +4,23 @@ import * as React from "react";
 import { useParams } from "next/navigation";
 import {
   AlertCircle,
+  Camera,
   CheckCircle2,
   Loader2,
   ShieldCheck,
+  Upload,
 } from "lucide-react";
 import { QwinBotLogo } from "@/components/qwinbot-logo";
 import { QwintechFooter } from "@/components/qwintech-footer";
 import { AddressAutocomplete } from "@/components/ui/address-autocomplete";
 import { SignaturePad } from "@/components/ui/signature-pad";
-import { Badge, Button, Card, Input } from "@/components/ui/primitives";
+import {
+  Badge,
+  Button,
+  Card,
+  Input,
+  Select,
+} from "@/components/ui/primitives";
 import {
   formatAadharInput,
   formatIndianPhoneInput,
@@ -43,6 +51,36 @@ function CompleteProfileContent() {
   const [depositAmount, setDepositAmount] = React.useState("");
   const [depositDate, setDepositDate] = React.useState("");
   const [signatureDataUrl, setSignatureDataUrl] = React.useState("");
+  const [fatherName, setFatherName] = React.useState("");
+  const [dob, setDob] = React.useState("");
+  const [gender, setGender] = React.useState("Male");
+  const [email, setEmail] = React.useState("");
+  const [officeOrCollege, setOfficeOrCollege] = React.useState("");
+  const [stayStartDate, setStayStartDate] = React.useState("");
+  const [stayEndDate, setStayEndDate] = React.useState("");
+  const [photoDataUrl, setPhotoDataUrl] = React.useState("");
+  const [aadharPhotoDataUrl, setAadharPhotoDataUrl] = React.useState("");
+
+  const compressImage = (file: File, setter: (url: string) => void) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const maxDim = 900;
+        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext("2d");
+        if (ctx) {
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          setter(canvas.toDataURL("image/jpeg", 0.78));
+        }
+      };
+      if (typeof reader.result === "string") img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  };
 
   const [formErrors, setFormErrors] = React.useState<Record<string, string>>(
     {}
@@ -83,6 +121,15 @@ function CompleteProfileContent() {
           setDepositAmount(t.depositAmount ? String(t.depositAmount) : "");
           setDepositDate(t.depositDate || "");
           setSignatureDataUrl(t.signatureDataUrl || "");
+          setFatherName(t.fatherName || "");
+          setDob(t.dob || "");
+          setGender(t.gender || "Male");
+          setEmail(t.email || "");
+          setOfficeOrCollege(t.officeOrCollege || "");
+          setStayStartDate(t.stayStartDate || "");
+          setStayEndDate(t.stayEndDate || "");
+          setPhotoDataUrl(t.photoDataUrl || "");
+          setAadharPhotoDataUrl(t.aadharPhotoDataUrl || "");
           setMissingFields(
             Array.isArray(data.missingFields) ? data.missingFields : []
           );
@@ -138,6 +185,15 @@ function CompleteProfileContent() {
             depositAmount: Number(depositAmount) || 0,
             depositDate,
             signatureDataUrl,
+            fatherName,
+            dob,
+            gender,
+            email,
+            officeOrCollege,
+            stayStartDate,
+            stayEndDate,
+            photoDataUrl,
+            aadharPhotoDataUrl,
           }),
         }
       );
@@ -416,6 +472,165 @@ function CompleteProfileContent() {
                   onChange={(e) => setDepositDate(e.target.value)}
                 />
               </label>
+            </div>
+
+            {/* Police Verification (GujHome) Fields */}
+            <div className="space-y-3 rounded-2xl border border-border bg-muted/30 p-3.5">
+              <p className="text-xs font-semibold text-foreground">
+                Police Verification Details (Bhaduat Nondhni)
+              </p>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="grid gap-1 text-xs font-medium text-muted-foreground">
+                  Father&apos;s / Husband&apos;s Name
+                  <Input
+                    value={fatherName}
+                    onChange={(e) => setFatherName(e.target.value)}
+                    placeholder="e.g. Rajeshbhai Patel"
+                  />
+                </label>
+                <label className="grid gap-1 text-xs font-medium text-muted-foreground">
+                  Date of Birth
+                  <Input
+                    type="date"
+                    value={dob}
+                    onChange={(e) => setDob(e.target.value)}
+                  />
+                </label>
+                <label className="grid gap-1 text-xs font-medium text-muted-foreground">
+                  Gender
+                  <Select
+                    value={gender}
+                    onChange={(e) => setGender(e.target.value)}
+                  >
+                    <option value="Male">Male</option>
+                    <option value="Female">Female</option>
+                    <option value="Other">Other</option>
+                  </Select>
+                </label>
+                <label className="grid gap-1 text-xs font-medium text-muted-foreground">
+                  Email ID
+                  <Input
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="student@email.com"
+                  />
+                </label>
+                <label className="grid gap-1 text-xs font-medium text-muted-foreground sm:col-span-2">
+                  College / Office Name
+                  <Input
+                    value={officeOrCollege}
+                    onChange={(e) => setOfficeOrCollege(e.target.value)}
+                    placeholder="e.g. Nirma University / TCS"
+                  />
+                </label>
+                <label className="grid gap-1 text-xs font-medium text-muted-foreground">
+                  Stay Start Date
+                  <Input
+                    type="date"
+                    value={stayStartDate}
+                    onChange={(e) => setStayStartDate(e.target.value)}
+                  />
+                </label>
+                <label className="grid gap-1 text-xs font-medium text-muted-foreground">
+                  Stay End Date
+                  <Input
+                    type="date"
+                    value={stayEndDate}
+                    onChange={(e) => setStayEndDate(e.target.value)}
+                  />
+                </label>
+              </div>
+
+              {/* Passport Photo & Aadhaar Photo (Camera or Upload) */}
+              <div className="grid gap-3 pt-1 sm:grid-cols-2">
+                <div className="space-y-2 rounded-xl border border-dashed border-border bg-card p-3 text-center">
+                  <p className="text-[11px] font-semibold text-foreground">
+                    Passport-Size Photo
+                  </p>
+                  {photoDataUrl && (
+                    /* eslint-disable-next-line @next/next/no-img-element */
+                    <img
+                      src={photoDataUrl}
+                      alt="Passport photo"
+                      className="mx-auto h-24 w-24 rounded-lg object-cover"
+                    />
+                  )}
+                  <div className="flex flex-wrap justify-center gap-1.5">
+                    <label className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-[var(--fy-soft)] px-2.5 py-1 text-[11px] font-semibold text-[var(--fy-text)]">
+                      <Camera className="h-3 w-3" />
+                      Camera
+                      <input
+                        type="file"
+                        accept="image/*"
+                        capture="user"
+                        className="hidden"
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (f) compressImage(f, setPhotoDataUrl);
+                        }}
+                      />
+                    </label>
+                    <label className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-border px-2.5 py-1 text-[11px] font-medium text-foreground">
+                      <Upload className="h-3 w-3" />
+                      Upload
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (f) compressImage(f, setPhotoDataUrl);
+                        }}
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                <div className="space-y-2 rounded-xl border border-dashed border-border bg-card p-3 text-center">
+                  <p className="text-[11px] font-semibold text-foreground">
+                    Aadhaar / ID Photo
+                  </p>
+                  {aadharPhotoDataUrl && (
+                    /* eslint-disable-next-line @next/next/no-img-element */
+                    <img
+                      src={aadharPhotoDataUrl}
+                      alt="Aadhaar photo"
+                      className="mx-auto h-24 w-full rounded-lg object-contain"
+                    />
+                  )}
+                  <div className="flex flex-wrap justify-center gap-1.5">
+                    <label className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-[var(--fy-soft)] px-2.5 py-1 text-[11px] font-semibold text-[var(--fy-text)]">
+                      <Camera className="h-3 w-3" />
+                      Camera
+                      <input
+                        type="file"
+                        accept="image/*"
+                        capture="environment"
+                        className="hidden"
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (f) compressImage(f, setAadharPhotoDataUrl);
+                        }}
+                      />
+                    </label>
+                    <label className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-border px-2.5 py-1 text-[11px] font-medium text-foreground">
+                      <Upload className="h-3 w-3" />
+                      Upload
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (f) compressImage(f, setAadharPhotoDataUrl);
+                        }}
+                      />
+                    </label>
+                  </div>
+                </div>
+              </div>
             </div>
 
             <div className="space-y-1.5">

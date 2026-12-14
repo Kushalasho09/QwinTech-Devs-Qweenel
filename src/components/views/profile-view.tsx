@@ -31,6 +31,7 @@ import {
   Switch,
 } from "@/components/ui/primitives";
 import { AddressAutocomplete } from "@/components/ui/address-autocomplete";
+import { SignaturePad } from "@/components/ui/signature-pad";
 import {
   WaSimulateModal,
   type WaSimulatePayload,
@@ -113,6 +114,9 @@ export function ProfileView({
   );
   const [expiryReminderEnabled, setExpiryReminderEnabled] = React.useState(
     pg?.profile?.expiryReminderEnabled !== false
+  );
+  const [ownerSignatureDataUrl, setOwnerSignatureDataUrl] = React.useState(
+    pg?.profile?.ownerSignatureDataUrl || ""
   );
   const [billMessageTemplate, setBillMessageTemplate] = React.useState(
     pg?.profile?.billMessageTemplate || DEFAULT_BILL_TEMPLATE
@@ -201,6 +205,7 @@ export function ProfileView({
         billMessageTemplate: billMessageTemplate.trim() || DEFAULT_BILL_TEMPLATE,
         menuMessageTemplate:
           menuMessageTemplate.trim() || DEFAULT_MENU_INTRO_TEMPLATE,
+        ownerSignatureDataUrl,
       },
     });
     setSaving(false);
@@ -758,6 +763,25 @@ export function ProfileView({
                 </span>
               </p>
             </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <ShieldCheck className="h-4 w-4 text-[var(--fy-mark)]" />
+              PG Owner Digital Signature
+            </CardTitle>
+            <CardDescription>
+              Used automatically on Tenant Police Verification (Bhaduat Nondhni)
+              forms and official receipts.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <SignaturePad
+              value={ownerSignatureDataUrl}
+              onChange={setOwnerSignatureDataUrl}
+            />
           </CardContent>
         </Card>
       </form>

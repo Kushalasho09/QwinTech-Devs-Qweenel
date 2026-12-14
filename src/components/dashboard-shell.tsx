@@ -1291,6 +1291,9 @@ export function DashboardShell() {
                         ownerPhone={matchedPg?.ownerPhone}
                         pgOwnerName={matchedPg?.ownerName}
                         pgArea={matchedPg?.area}
+                        pgOwnerSignature={
+                          matchedPg?.profile?.ownerSignatureDataUrl
+                        }
                         rooms={pgRooms}
                         tenants={filteredTenants}
                         paymentHistory={pgPaymentHistory}

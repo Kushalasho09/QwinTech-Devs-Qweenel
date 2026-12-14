@@ -570,7 +570,8 @@ export function printPoliceVerificationPdf(
   pgName: string,
   pgOwnerName?: string,
   pgOwnerPhone?: string,
-  pgArea?: string
+  pgArea?: string,
+  pgOwnerSignature?: string
 ) {
   const win = window.open("", "_blank", "width=880,height=980");
   if (!win) {
@@ -587,6 +588,18 @@ export function printPoliceVerificationPdf(
   const sigImg = tenant.signatureDataUrl
     ? `<img src="${tenant.signatureDataUrl}" alt="Tenant Signature" style="max-height:70px;max-width:220px;object-fit:contain;" />`
     : `<span style="color:#6c756f;font-style:italic;font-size:12px;">Not signed yet</span>`;
+
+  const ownerSigImg = pgOwnerSignature
+    ? `<img src="${pgOwnerSignature}" alt="Owner Signature" style="max-height:70px;max-width:220px;object-fit:contain;" />`
+    : `<span style="color:#6c756f;font-style:italic;font-size:11px;">Add signature in PG Profile</span>`;
+
+  const passportHtml = tenant.photoDataUrl
+    ? `<img src="${tenant.photoDataUrl}" alt="Tenant Photo" style="width:78px;height:94px;object-fit:cover;border-radius:8px;border:1.5px solid #059669;" />`
+    : `<div style="width:78px;height:94px;border-radius:8px;border:1px dashed #b9c4bd;display:flex;align-items:center;justify-content:center;font-size:10px;color:#6c756f;text-align:center;padding:4px;">Passport Photo</div>`;
+
+  const aadharPhotoHtml = tenant.aadharPhotoDataUrl
+    ? `<div class="section"><div class="section-title">3. Attached Identity Document (Aadhaar / ID)</div><div style="border:1px solid #e3e7e4;border-radius:10px;padding:10px;background:#fafbfa;text-align:center;"><img src="${tenant.aadharPhotoDataUrl}" alt="Aadhaar Photo" style="max-height:200px;max-width:100%;object-fit:contain;border-radius:6px;" /></div></div>`
+    : "";
 
   const statusLabel =
     tenant.policeVerificationStatus === "verified"
@@ -606,26 +619,27 @@ export function printPoliceVerificationPdf(
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       color: #131a15;
       background: #ffffff;
-      padding: 28px;
-      line-height: 1.45;
+      padding: 24px;
+      line-height: 1.4;
     }
-    .page { max-width: 780px; margin: 0 auto; border: 1.5px solid #cfd8d2; border-radius: 14px; padding: 24px 28px; }
-    .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #059669; padding-bottom: 14px; margin-bottom: 18px; }
-    .title { font-size: 18px; font-weight: 800; letter-spacing: -0.02em; color: #131a15; }
-    .subtitle { font-size: 12px; color: #4f5952; margin-top: 3px; }
-    .badge { font-size: 11px; font-weight: 700; padding: 5px 10px; border-radius: 999px; background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
-    .section { margin-bottom: 18px; }
-    .section-title { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #059669; margin-bottom: 8px; }
-    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; }
-    .field { border: 1px solid #e3e7e4; border-radius: 8px; padding: 8px 10px; background: #fafbfa; }
-    .label { font-size: 10px; text-transform: uppercase; letter-spacing: 0.04em; color: #646d67; font-weight: 600; }
-    .val { font-size: 13px; font-weight: 600; color: #131a15; margin-top: 2px; word-break: break-word; }
-    .sig-row { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 16px; }
-    .sig-box { border: 1px dashed #b9c4bd; border-radius: 10px; height: 84px; display: flex; align-items: center; justify-content: center; background: #fcfdfc; }
-    .sig-caption { font-size: 11px; color: #4f5952; margin-top: 5px; display: flex; justify-content: space-between; }
-    .actions { display: flex; gap: 10px; justify-content: flex-end; margin-bottom: 16px; }
+    .page { max-width: 780px; margin: 0 auto; border: 1.5px solid #d1e7da; border-radius: 14px; padding: 22px 26px; }
+    .header { display: flex; justify-content: space-between; align-items: center; gap: 16px; border-bottom: 2px solid #059669; padding-bottom: 14px; margin-bottom: 16px; }
+    .title { font-size: 17px; font-weight: 800; letter-spacing: -0.02em; color: #131a15; }
+    .subtitle { font-size: 11.5px; color: #4f5952; margin-top: 3px; }
+    .badge { display: inline-block; margin-top: 6px; font-size: 10.5px; font-weight: 700; padding: 4px 10px; border-radius: 999px; background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
+    .section { margin-bottom: 15px; }
+    .section-title { font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #059669; margin-bottom: 7px; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px 12px; }
+    .field { border: 1px solid #e3e7e4; border-radius: 8px; padding: 7px 10px; background: #fafbfa; }
+    .label { font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.04em; color: #646d67; font-weight: 600; }
+    .val { font-size: 12.5px; font-weight: 600; color: #131a15; margin-top: 2px; word-break: break-word; }
+    .sig-row { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-top: 12px; }
+    .sig-box { border: 1px dashed #b9c4bd; border-radius: 10px; height: 82px; display: flex; align-items: center; justify-content: center; background: #fcfdfc; }
+    .sig-caption { font-size: 10.5px; color: #4f5952; margin-top: 5px; display: flex; justify-content: space-between; }
+    .actions { display: flex; gap: 10px; justify-content: flex-end; margin-bottom: 14px; }
     .btn { background: #059669; color: #fff; border: none; padding: 9px 16px; border-radius: 999px; font-size: 12px; font-weight: 700; cursor: pointer; }
-    .footer { margin-top: 18px; padding-top: 10px; border-top: 1px solid #e3e7e4; font-size: 11px; color: #646d67; display: flex; justify-content: space-between; }
+    .footer { margin-top: 16px; padding-top: 10px; border-top: 1px solid #e3e7e4; font-size: 10.5px; color: #646d67; display: flex; justify-content: space-between; }
     @media print {
       body { padding: 0; }
       .actions { display: none; }
@@ -641,9 +655,10 @@ export function printPoliceVerificationPdf(
     <div class="header">
       <div>
         <div class="title">TENANT POLICE VERIFICATION / INTIMATION FORM</div>
-        <div class="subtitle">Bhaduat Nondhni · For Gujarat Police Citizen Portal (gujhome.gujarat.gov.in)</div>
+        <div class="subtitle">Bhaduat Nondhni · Gujarat Police Citizen Portal (gujhome.gujarat.gov.in)</div>
+        <div class="badge">${escapeHtml(statusLabel)}</div>
       </div>
-      <div class="badge">${escapeHtml(statusLabel)}</div>
+      ${passportHtml}
     </div>
 
     <div class="section">
@@ -657,22 +672,29 @@ export function printPoliceVerificationPdf(
     </div>
 
     <div class="section">
-      <div class="section-title">2. Tenant / Student Particulars</div>
-      <div class="grid">
-        <div class="field"><div class="label">Full Name</div><div class="val">${escapeHtml(tenant.name)}</div></div>
+      <div class="section-title">2. Tenant Registration Details</div>
+      <div class="grid-3">
+        <div class="field"><div class="label">Tenant Full Name</div><div class="val">${escapeHtml(tenant.name)}</div></div>
+        <div class="field"><div class="label">Father / Husband Name</div><div class="val">${escapeHtml(tenant.fatherName || "—")}</div></div>
+        <div class="field"><div class="label">Date of Birth</div><div class="val">${escapeHtml(tenant.dob || "—")}</div></div>
+        <div class="field"><div class="label">Gender</div><div class="val">${escapeHtml(tenant.gender || "—")}</div></div>
+        <div class="field"><div class="label">Occupation</div><div class="val">${escapeHtml(tenant.occupation || "Student")}</div></div>
+        <div class="field"><div class="label">College / Office Name</div><div class="val">${escapeHtml(tenant.officeOrCollege || "—")}</div></div>
         <div class="field"><div class="label">Mobile Number</div><div class="val">${escapeHtml(tenant.phone)}</div></div>
-        <div class="field"><div class="label">Room &amp; Bed Allotted</div><div class="val">Room ${escapeHtml(tenant.roomNumber)} · ${escapeHtml(tenant.bedLabel)}</div></div>
-        <div class="field"><div class="label">Occupation / College / Company</div><div class="val">${escapeHtml(tenant.occupation || "Student")}</div></div>
-        <div class="field"><div class="label">Aadhaar Card Number</div><div class="val">${escapeHtml(tenant.aadhar || "Pending")}</div></div>
+        <div class="field"><div class="label">Email ID</div><div class="val">${escapeHtml(tenant.email || "—")}</div></div>
+        <div class="field"><div class="label">Aadhaar Number</div><div class="val">${escapeHtml(tenant.aadhar || "Pending")}</div></div>
         <div class="field"><div class="label">Father / Guardian Contact</div><div class="val">${escapeHtml(tenant.fatherPhone || tenant.emergencyPhone || "—")}</div></div>
-        <div class="field" style="grid-column: span 2;"><div class="label">Permanent Residential Address</div><div class="val">${escapeHtml(tenant.address || "Pending")}</div></div>
-        <div class="field"><div class="label">Portal Reference / Ack No.</div><div class="val">${escapeHtml(tenant.policeVerificationRef || "Not submitted yet")}</div></div>
-        <div class="field"><div class="label">Date Generated</div><div class="val">${escapeHtml(todayLabel)}</div></div>
+        <div class="field"><div class="label">Stay Start Date</div><div class="val">${escapeHtml(tenant.stayStartDate || tenant.depositDate || "—")}</div></div>
+        <div class="field"><div class="label">Stay End Date</div><div class="val">${escapeHtml(tenant.stayEndDate || "—")}</div></div>
+        <div class="field" style="grid-column: span 2;"><div class="label">Permanent Address</div><div class="val">${escapeHtml(tenant.address || "Pending")}</div></div>
+        <div class="field"><div class="label">Room &amp; Portal Ref No.</div><div class="val">Room ${escapeHtml(tenant.roomNumber)} · ${escapeHtml(tenant.policeVerificationRef || "Pending")}</div></div>
       </div>
     </div>
 
+    ${aadharPhotoHtml}
+
     <div class="section">
-      <div class="section-title">3. Declarations &amp; Signatures</div>
+      <div class="section-title">${aadharPhotoHtml ? "4" : "3"}. Declarations &amp; Digital Signatures</div>
       <p style="font-size:11px;color:#4f5952;">
         I hereby declare that the above information and identity details provided for PG stay and police verification are true and correct to the best of my knowledge.
       </p>
@@ -682,8 +704,8 @@ export function printPoliceVerificationPdf(
           <div class="sig-caption"><span>Tenant Signature</span><span>${escapeHtml(tenant.name)}</span></div>
         </div>
         <div>
-          <div class="sig-box"><span style="color:#6c756f;font-size:11px;">PG Owner Signature / Stamp</span></div>
-          <div class="sig-caption"><span>Owner / Manager</span><span>${escapeHtml(todayLabel)}</span></div>
+          <div class="sig-box">${ownerSigImg}</div>
+          <div class="sig-caption"><span>PG Owner Signature</span><span>${escapeHtml(pgOwnerName || "Owner")} · ${escapeHtml(todayLabel)}</span></div>
         </div>
       </div>
     </div>

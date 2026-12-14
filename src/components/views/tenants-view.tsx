@@ -57,6 +57,7 @@ interface TenantsViewProps {
   ownerPhone?: string;
   pgOwnerName?: string;
   pgArea?: string;
+  pgOwnerSignature?: string;
   rooms: Room[];
   tenants: Tenant[];
   paymentHistory: PaymentRecord[];
@@ -76,6 +77,7 @@ export function TenantsView({
   ownerPhone,
   pgOwnerName,
   pgArea,
+  pgOwnerSignature,
   rooms,
   tenants,
   paymentHistory,
@@ -593,13 +595,14 @@ export function TenantsView({
                         pgName,
                         pgOwnerName,
                         ownerPhone,
-                        pgArea
+                        pgArea,
+                        pgOwnerSignature
                       )
                     }
-                    className="h-8 justify-center text-[11px]"
+                    className="h-9 justify-center whitespace-nowrap text-xs"
                   >
-                    <FileDown className="h-3.5 w-3.5" />
-                    Police Form PDF
+                    <FileDown className="h-3.5 w-3.5 shrink-0" />
+                    Police PDF
                   </Button>
                   <Button
                     type="button"
@@ -608,11 +611,15 @@ export function TenantsView({
                     onClick={() => {
                       const summary = [
                         `Tenant Name: ${activeTenant.name}`,
+                        `Father/Husband: ${activeTenant.fatherName || "-"}`,
+                        `DOB: ${activeTenant.dob || "-"} | Gender: ${activeTenant.gender || "-"}`,
                         `Mobile: ${activeTenant.phone}`,
+                        `Email: ${activeTenant.email || "-"}`,
                         `Aadhaar: ${activeTenant.aadhar || "Pending"}`,
                         `Address: ${activeTenant.address || "Pending"}`,
                         `Father/Guardian: ${activeTenant.fatherPhone || activeTenant.emergencyPhone || "-"}`,
-                        `Occupation: ${activeTenant.occupation || "Student"}`,
+                        `Occupation: ${activeTenant.occupation || "Student"} (${activeTenant.officeOrCollege || "-"})`,
+                        `Stay: ${activeTenant.stayStartDate || "-"} to ${activeTenant.stayEndDate || "-"}`,
                         `PG: ${pgName} (Room ${activeTenant.roomNumber})`,
                         `Owner: ${pgOwnerName || "Owner"} (${ownerPhone || "-"})`,
                       ].join("\n");
@@ -620,16 +627,16 @@ export function TenantsView({
                       setCopiedPolice(true);
                       setTimeout(() => setCopiedPolice(false), 2000);
                     }}
-                    className="h-8 justify-center text-[11px]"
+                    className="h-9 justify-center whitespace-nowrap text-xs"
                   >
                     {copiedPolice ? (
                       <>
-                        <Check className="h-3.5 w-3.5 text-[var(--fy-mark)]" />
+                        <Check className="h-3.5 w-3.5 shrink-0 text-[var(--fy-mark)]" />
                         Copied
                       </>
                     ) : (
                       <>
-                        <Copy className="h-3.5 w-3.5" />
+                        <Copy className="h-3.5 w-3.5 shrink-0" />
                         Copy Details
                       </>
                     )}
@@ -638,34 +645,40 @@ export function TenantsView({
                     href="https://gujhome.gujarat.gov.in/portal/"
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex h-8 items-center justify-center gap-1 rounded-full border border-border bg-card px-2.5 text-[11px] font-semibold text-foreground transition-colors hover:bg-muted"
+                    className="inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-card px-3 text-xs font-semibold text-foreground transition-colors hover:bg-muted"
                   >
-                    <ExternalLink className="h-3.5 w-3.5" />
-                    GujHome Portal
+                    <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                    GujHome
                   </a>
                 </div>
 
                 {onUpdatePoliceVerification && (
-                  <div className="flex flex-col gap-2 pt-1 sm:flex-row sm:items-center">
-                    <Select
-                      value={policeStatusInput}
-                      onChange={(e) =>
-                        setPoliceStatusInput(
-                          e.target.value as "pending" | "submitted" | "verified"
-                        )
-                      }
-                      className="h-8 text-xs sm:w-32"
-                    >
-                      <option value="pending">Pending</option>
-                      <option value="submitted">Submitted</option>
-                      <option value="verified">Verified</option>
-                    </Select>
-                    <Input
-                      value={policeRefInput}
-                      onChange={(e) => setPoliceRefInput(e.target.value)}
-                      placeholder="Portal Ref / Ack No."
-                      className="h-8 flex-1 text-xs"
-                    />
+                  <div className="space-y-2 pt-1">
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
+                      <div className="sm:col-span-5">
+                        <Select
+                          value={policeStatusInput}
+                          onChange={(e) =>
+                            setPoliceStatusInput(
+                              e.target.value as "pending" | "submitted" | "verified"
+                            )
+                          }
+                          className="h-9 w-full text-xs"
+                        >
+                          <option value="pending">Pending</option>
+                          <option value="submitted">Submitted</option>
+                          <option value="verified">Verified</option>
+                        </Select>
+                      </div>
+                      <div className="sm:col-span-7">
+                        <Input
+                          value={policeRefInput}
+                          onChange={(e) => setPoliceRefInput(e.target.value)}
+                          placeholder="Portal Ref / Ack No."
+                          className="h-9 w-full text-xs"
+                        />
+                      </div>
+                    </div>
                     <Button
                       type="button"
                       size="sm"
@@ -682,9 +695,9 @@ export function TenantsView({
                           setSavingPolice(false);
                         }
                       }}
-                      className="h-8 px-3 text-xs"
+                      className="h-9 w-full justify-center text-xs"
                     >
-                      {savingPolice ? "Saving..." : "Save"}
+                      {savingPolice ? "Saving..." : "Save Police Verification"}
                     </Button>
                   </div>
                 )}
@@ -809,13 +822,14 @@ export function TenantsView({
                         pgName,
                         pgOwnerName,
                         ownerPhone,
-                        pgArea
+                        pgArea,
+                        pgOwnerSignature
                       )
                     }
-                    className="h-8 justify-center text-[11px]"
+                    className="h-9 justify-center whitespace-nowrap text-xs"
                   >
-                    <FileDown className="h-3.5 w-3.5" />
-                    Police Form PDF
+                    <FileDown className="h-3.5 w-3.5 shrink-0" />
+                    Police PDF
                   </Button>
                   <Button
                     type="button"
@@ -824,11 +838,15 @@ export function TenantsView({
                     onClick={() => {
                       const summary = [
                         `Tenant Name: ${activeTenant.name}`,
+                        `Father/Husband: ${activeTenant.fatherName || "-"}`,
+                        `DOB: ${activeTenant.dob || "-"} | Gender: ${activeTenant.gender || "-"}`,
                         `Mobile: ${activeTenant.phone}`,
+                        `Email: ${activeTenant.email || "-"}`,
                         `Aadhaar: ${activeTenant.aadhar || "Pending"}`,
                         `Address: ${activeTenant.address || "Pending"}`,
                         `Father/Guardian: ${activeTenant.fatherPhone || activeTenant.emergencyPhone || "-"}`,
-                        `Occupation: ${activeTenant.occupation || "Student"}`,
+                        `Occupation: ${activeTenant.occupation || "Student"} (${activeTenant.officeOrCollege || "-"})`,
+                        `Stay: ${activeTenant.stayStartDate || "-"} to ${activeTenant.stayEndDate || "-"}`,
                         `PG: ${pgName} (Room ${activeTenant.roomNumber})`,
                         `Owner: ${pgOwnerName || "Owner"} (${ownerPhone || "-"})`,
                       ].join("\n");
@@ -836,16 +854,16 @@ export function TenantsView({
                       setCopiedPolice(true);
                       setTimeout(() => setCopiedPolice(false), 2000);
                     }}
-                    className="h-8 justify-center text-[11px]"
+                    className="h-9 justify-center whitespace-nowrap text-xs"
                   >
                     {copiedPolice ? (
                       <>
-                        <Check className="h-3.5 w-3.5 text-[var(--fy-mark)]" />
+                        <Check className="h-3.5 w-3.5 shrink-0 text-[var(--fy-mark)]" />
                         Copied
                       </>
                     ) : (
                       <>
-                        <Copy className="h-3.5 w-3.5" />
+                        <Copy className="h-3.5 w-3.5 shrink-0" />
                         Copy Details
                       </>
                     )}
@@ -854,34 +872,40 @@ export function TenantsView({
                     href="https://gujhome.gujarat.gov.in/portal/"
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex h-8 items-center justify-center gap-1 rounded-full border border-border bg-card px-2.5 text-[11px] font-semibold text-foreground transition-colors hover:bg-muted"
+                    className="inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-card px-3 text-xs font-semibold text-foreground transition-colors hover:bg-muted"
                   >
-                    <ExternalLink className="h-3.5 w-3.5" />
-                    GujHome Portal
+                    <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                    GujHome
                   </a>
                 </div>
 
                 {onUpdatePoliceVerification && (
-                  <div className="flex flex-col gap-2 pt-1 sm:flex-row sm:items-center">
-                    <Select
-                      value={policeStatusInput}
-                      onChange={(e) =>
-                        setPoliceStatusInput(
-                          e.target.value as "pending" | "submitted" | "verified"
-                        )
-                      }
-                      className="h-8 text-xs sm:w-32"
-                    >
-                      <option value="pending">Pending</option>
-                      <option value="submitted">Submitted</option>
-                      <option value="verified">Verified</option>
-                    </Select>
-                    <Input
-                      value={policeRefInput}
-                      onChange={(e) => setPoliceRefInput(e.target.value)}
-                      placeholder="Portal Ref / Ack No."
-                      className="h-8 flex-1 text-xs"
-                    />
+                  <div className="space-y-2 pt-1">
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
+                      <div className="sm:col-span-5">
+                        <Select
+                          value={policeStatusInput}
+                          onChange={(e) =>
+                            setPoliceStatusInput(
+                              e.target.value as "pending" | "submitted" | "verified"
+                            )
+                          }
+                          className="h-9 w-full text-xs"
+                        >
+                          <option value="pending">Pending</option>
+                          <option value="submitted">Submitted</option>
+                          <option value="verified">Verified</option>
+                        </Select>
+                      </div>
+                      <div className="sm:col-span-7">
+                        <Input
+                          value={policeRefInput}
+                          onChange={(e) => setPoliceRefInput(e.target.value)}
+                          placeholder="Portal Ref / Ack No."
+                          className="h-9 w-full text-xs"
+                        />
+                      </div>
+                    </div>
                     <Button
                       type="button"
                       size="sm"
@@ -898,9 +922,9 @@ export function TenantsView({
                           setSavingPolice(false);
                         }
                       }}
-                      className="h-8 px-3 text-xs"
+                      className="h-9 w-full justify-center text-xs"
                     >
-                      {savingPolice ? "Saving..." : "Save"}
+                      {savingPolice ? "Saving..." : "Save Police Verification"}
                     </Button>
                   </div>
                 )}

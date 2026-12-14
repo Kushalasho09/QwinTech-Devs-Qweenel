@@ -31,6 +31,15 @@ export interface Tenant {
   policeVerificationStatus?: "pending" | "submitted" | "verified";
   policeVerificationRef?: string;
   policeVerificationUpdatedAt?: string;
+  fatherName?: string;
+  dob?: string;
+  gender?: string;
+  email?: string;
+  officeOrCollege?: string;
+  stayStartDate?: string;
+  stayEndDate?: string;
+  photoDataUrl?: string;
+  aadharPhotoDataUrl?: string;
 }
 
 export interface Room {

@@ -26,6 +26,7 @@ export interface PgProfileDetails {
   chefAutoSendEnabled?: boolean;
   complaintAlertsEnabled?: boolean;
   expiryReminderEnabled?: boolean;
+  ownerSignatureDataUrl?: string;
 }
 
 export interface ScheduledPlan {

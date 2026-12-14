@@ -32,6 +32,15 @@ export async function GET(
       depositAmount: tenant.depositAmount || 0,
       depositDate: tenant.depositDate || "",
       signatureDataUrl: tenant.signatureDataUrl || "",
+      fatherName: tenant.fatherName || "",
+      dob: tenant.dob || "",
+      gender: tenant.gender || "",
+      email: tenant.email || "",
+      officeOrCollege: tenant.officeOrCollege || "",
+      stayStartDate: tenant.stayStartDate || "",
+      stayEndDate: tenant.stayEndDate || "",
+      photoDataUrl: tenant.photoDataUrl || "",
+      aadharPhotoDataUrl: tenant.aadharPhotoDataUrl || "",
     },
     missingFields,
   });
@@ -54,6 +63,15 @@ export async function POST(
       depositAmount?: number;
       depositDate?: string;
       signatureDataUrl?: string;
+      fatherName?: string;
+      dob?: string;
+      gender?: string;
+      email?: string;
+      officeOrCollege?: string;
+      stayStartDate?: string;
+      stayEndDate?: string;
+      photoDataUrl?: string;
+      aadharPhotoDataUrl?: string;
     };
 
     const db = readDb();
@@ -80,6 +98,17 @@ export async function POST(
       depositDate: body.depositDate ?? existing.depositDate ?? "",
       signatureDataUrl:
         body.signatureDataUrl || existing.signatureDataUrl || "",
+      fatherName: body.fatherName?.trim() ?? existing.fatherName ?? "",
+      dob: body.dob?.trim() ?? existing.dob ?? "",
+      gender: body.gender?.trim() ?? existing.gender ?? "",
+      email: body.email?.trim() ?? existing.email ?? "",
+      officeOrCollege:
+        body.officeOrCollege?.trim() ?? existing.officeOrCollege ?? "",
+      stayStartDate: body.stayStartDate?.trim() ?? existing.stayStartDate ?? "",
+      stayEndDate: body.stayEndDate?.trim() ?? existing.stayEndDate ?? "",
+      photoDataUrl: body.photoDataUrl || existing.photoDataUrl || "",
+      aadharPhotoDataUrl:
+        body.aadharPhotoDataUrl || existing.aadharPhotoDataUrl || "",
     };
 
     db.tenants[idx] = updated;
