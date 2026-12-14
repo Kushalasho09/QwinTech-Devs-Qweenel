@@ -28,6 +28,9 @@ export interface Tenant {
   vacatingDate?: string;
   noticeReason?: string;
   noticeStatus?: "active" | "none";
+  policeVerificationStatus?: "pending" | "submitted" | "verified";
+  policeVerificationRef?: string;
+  policeVerificationUpdatedAt?: string;
 }
 
 export interface Room {

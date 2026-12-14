@@ -564,3 +564,139 @@ export function printTenantRegistrationPdf(
   win.document.write(html);
   win.document.close();
 }
+
+export function printPoliceVerificationPdf(
+  tenant: Tenant,
+  pgName: string,
+  pgOwnerName?: string,
+  pgOwnerPhone?: string,
+  pgArea?: string
+) {
+  const win = window.open("", "_blank", "width=880,height=980");
+  if (!win) {
+    alert("Please allow pop-ups to download the Police Verification PDF.");
+    return;
+  }
+
+  const todayLabel = new Date().toLocaleDateString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+
+  const sigImg = tenant.signatureDataUrl
+    ? `<img src="${tenant.signatureDataUrl}" alt="Tenant Signature" style="max-height:70px;max-width:220px;object-fit:contain;" />`
+    : `<span style="color:#6c756f;font-style:italic;font-size:12px;">Not signed yet</span>`;
+
+  const statusLabel =
+    tenant.policeVerificationStatus === "verified"
+      ? "VERIFIED"
+      : tenant.policeVerificationStatus === "submitted"
+        ? "SUBMITTED"
+        : "PENDING SUBMISSION";
+
+  const html = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>${escapeHtml(tenant.name)} - Police Verification Form</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: #131a15;
+      background: #ffffff;
+      padding: 28px;
+      line-height: 1.45;
+    }
+    .page { max-width: 780px; margin: 0 auto; border: 1.5px solid #cfd8d2; border-radius: 14px; padding: 24px 28px; }
+    .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #059669; padding-bottom: 14px; margin-bottom: 18px; }
+    .title { font-size: 18px; font-weight: 800; letter-spacing: -0.02em; color: #131a15; }
+    .subtitle { font-size: 12px; color: #4f5952; margin-top: 3px; }
+    .badge { font-size: 11px; font-weight: 700; padding: 5px 10px; border-radius: 999px; background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
+    .section { margin-bottom: 18px; }
+    .section-title { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #059669; margin-bottom: 8px; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; }
+    .field { border: 1px solid #e3e7e4; border-radius: 8px; padding: 8px 10px; background: #fafbfa; }
+    .label { font-size: 10px; text-transform: uppercase; letter-spacing: 0.04em; color: #646d67; font-weight: 600; }
+    .val { font-size: 13px; font-weight: 600; color: #131a15; margin-top: 2px; word-break: break-word; }
+    .sig-row { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 16px; }
+    .sig-box { border: 1px dashed #b9c4bd; border-radius: 10px; height: 84px; display: flex; align-items: center; justify-content: center; background: #fcfdfc; }
+    .sig-caption { font-size: 11px; color: #4f5952; margin-top: 5px; display: flex; justify-content: space-between; }
+    .actions { display: flex; gap: 10px; justify-content: flex-end; margin-bottom: 16px; }
+    .btn { background: #059669; color: #fff; border: none; padding: 9px 16px; border-radius: 999px; font-size: 12px; font-weight: 700; cursor: pointer; }
+    .footer { margin-top: 18px; padding-top: 10px; border-top: 1px solid #e3e7e4; font-size: 11px; color: #646d67; display: flex; justify-content: space-between; }
+    @media print {
+      body { padding: 0; }
+      .actions { display: none; }
+      .page { border: none; padding: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="actions">
+    <button class="btn" onclick="window.print()">Print / Save as PDF</button>
+  </div>
+  <div class="page">
+    <div class="header">
+      <div>
+        <div class="title">TENANT POLICE VERIFICATION / INTIMATION FORM</div>
+        <div class="subtitle">Bhaduat Nondhni · For Gujarat Police Citizen Portal (gujhome.gujarat.gov.in)</div>
+      </div>
+      <div class="badge">${escapeHtml(statusLabel)}</div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">1. Property / PG Owner Details</div>
+      <div class="grid">
+        <div class="field"><div class="label">PG / Hostel Name</div><div class="val">${escapeHtml(pgName)}</div></div>
+        <div class="field"><div class="label">Owner Name</div><div class="val">${escapeHtml(pgOwnerName || "PG Owner")}</div></div>
+        <div class="field"><div class="label">Owner Mobile</div><div class="val">${escapeHtml(pgOwnerPhone || "—")}</div></div>
+        <div class="field"><div class="label">Property Address / Area</div><div class="val">${escapeHtml(pgArea || "Gujarat, India")}</div></div>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">2. Tenant / Student Particulars</div>
+      <div class="grid">
+        <div class="field"><div class="label">Full Name</div><div class="val">${escapeHtml(tenant.name)}</div></div>
+        <div class="field"><div class="label">Mobile Number</div><div class="val">${escapeHtml(tenant.phone)}</div></div>
+        <div class="field"><div class="label">Room &amp; Bed Allotted</div><div class="val">Room ${escapeHtml(tenant.roomNumber)} · ${escapeHtml(tenant.bedLabel)}</div></div>
+        <div class="field"><div class="label">Occupation / College / Company</div><div class="val">${escapeHtml(tenant.occupation || "Student")}</div></div>
+        <div class="field"><div class="label">Aadhaar Card Number</div><div class="val">${escapeHtml(tenant.aadhar || "Pending")}</div></div>
+        <div class="field"><div class="label">Father / Guardian Contact</div><div class="val">${escapeHtml(tenant.fatherPhone || tenant.emergencyPhone || "—")}</div></div>
+        <div class="field" style="grid-column: span 2;"><div class="label">Permanent Residential Address</div><div class="val">${escapeHtml(tenant.address || "Pending")}</div></div>
+        <div class="field"><div class="label">Portal Reference / Ack No.</div><div class="val">${escapeHtml(tenant.policeVerificationRef || "Not submitted yet")}</div></div>
+        <div class="field"><div class="label">Date Generated</div><div class="val">${escapeHtml(todayLabel)}</div></div>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">3. Declarations &amp; Signatures</div>
+      <p style="font-size:11px;color:#4f5952;">
+        I hereby declare that the above information and identity details provided for PG stay and police verification are true and correct to the best of my knowledge.
+      </p>
+      <div class="sig-row">
+        <div>
+          <div class="sig-box">${sigImg}</div>
+          <div class="sig-caption"><span>Tenant Signature</span><span>${escapeHtml(tenant.name)}</span></div>
+        </div>
+        <div>
+          <div class="sig-box"><span style="color:#6c756f;font-size:11px;">PG Owner Signature / Stamp</span></div>
+          <div class="sig-caption"><span>Owner / Manager</span><span>${escapeHtml(todayLabel)}</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="footer">
+      <span>Generated by Qweenel PG OS</span>
+      <span>Official Gujarat Portal: gujhome.gujarat.gov.in/portal</span>
+    </div>
+  </div>
+</body>
+</html>`;
+
+  win.document.open();
+  win.document.write(html);
+  win.document.close();
+}

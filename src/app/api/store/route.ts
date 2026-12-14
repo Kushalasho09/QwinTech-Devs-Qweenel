@@ -1064,6 +1064,38 @@ export async function POST(req: Request) {
       });
     }
 
+    if (action === "update_police_verification") {
+      const { tenantId, status, referenceNumber } = body as {
+        tenantId: string;
+        status: "pending" | "submitted" | "verified";
+        referenceNumber?: string;
+      };
+      if (
+        !tenantId ||
+        !["pending", "submitted", "verified"].includes(status)
+      ) {
+        return NextResponse.json(
+          { error: "Valid tenantId and status are required." },
+          { status: 400 }
+        );
+      }
+      db.tenants = db.tenants.map((t) =>
+        t.id === tenantId
+          ? {
+              ...t,
+              policeVerificationStatus: status,
+              policeVerificationRef:
+                typeof referenceNumber === "string"
+                  ? referenceNumber.trim()
+                  : t.policeVerificationRef,
+              policeVerificationUpdatedAt: new Date().toISOString(),
+            }
+          : t
+      );
+      writeDb(db);
+      return NextResponse.json({ ok: true, db });
+    }
+
     if (action === "update_onboarding_template") {
       const template =
         typeof body.template === "string" ? body.template.trim() : "";

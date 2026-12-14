@@ -6,12 +6,14 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  ExternalLink,
   Eye,
   FileDown,
   History,
   Pencil,
   Receipt,
   Send,
+  ShieldAlert,
   ShieldCheck,
   UserRound,
   X,
@@ -39,7 +41,10 @@ import {
   generateFernlyDepositReceiptPng,
   generateFernlyReceiptPng,
 } from "@/lib/receipt-image";
-import { printTenantRegistrationPdf } from "@/lib/tenant-pdf";
+import {
+  printPoliceVerificationPdf,
+  printTenantRegistrationPdf,
+} from "@/lib/tenant-pdf";
 import { getTenantMissingFields } from "@/lib/tenant-profile";
 import type { PaymentRecord } from "@/lib/db";
 import type { Room, Tenant } from "@/lib/mock-data";
@@ -50,10 +55,17 @@ interface TenantsViewProps {
   elecRate: number;
   guestPlateRate: number;
   ownerPhone?: string;
+  pgOwnerName?: string;
+  pgArea?: string;
   rooms: Room[];
   tenants: Tenant[];
   paymentHistory: PaymentRecord[];
   onUpdateTenant?: (payload: Record<string, unknown>) => Promise<void> | void;
+  onUpdatePoliceVerification?: (payload: {
+    tenantId: string;
+    status: "pending" | "submitted" | "verified";
+    referenceNumber?: string;
+  }) => Promise<void> | void;
 }
 
 export function TenantsView({
@@ -62,10 +74,13 @@ export function TenantsView({
   elecRate,
   guestPlateRate,
   ownerPhone,
+  pgOwnerName,
+  pgArea,
   rooms,
   tenants,
   paymentHistory,
   onUpdateTenant,
+  onUpdatePoliceVerification,
 }: TenantsViewProps) {
   const [selectedRoomId, setSelectedRoomId] = React.useState<string>(
     () => rooms[0]?.id || "all"
@@ -73,6 +88,12 @@ export function TenantsView({
   const [selectedTenantId, setSelectedTenantId] = React.useState<string>(
     () => tenants[0]?.id || ""
   );
+  const [policeStatusInput, setPoliceStatusInput] = React.useState<
+    "pending" | "submitted" | "verified"
+  >("pending");
+  const [policeRefInput, setPoliceRefInput] = React.useState("");
+  const [savingPolice, setSavingPolice] = React.useState(false);
+  const [copiedPolice, setCopiedPolice] = React.useState(false);
   const [historyScope, setHistoryScope] = React.useState<"tenant" | "room">(
     "tenant"
   );
@@ -114,6 +135,19 @@ export function TenantsView({
   const [sendingLink, setSendingLink] = React.useState(false);
   const [linkFeedback, setLinkFeedback] = React.useState<string | null>(null);
   const [copiedProfileLink, setCopiedProfileLink] = React.useState(false);
+
+  const activeTenantObj =
+    tenants.find((t) => t.id === selectedTenantId) || tenants[0];
+  React.useEffect(() => {
+    setPoliceStatusInput(
+      activeTenantObj?.policeVerificationStatus || "pending"
+    );
+    setPoliceRefInput(activeTenantObj?.policeVerificationRef || "");
+  }, [
+    activeTenantObj?.id,
+    activeTenantObj?.policeVerificationStatus,
+    activeTenantObj?.policeVerificationRef,
+  ]);
 
   const handleSendProfileLink = async (tenant: Tenant) => {
     const url = `${window.location.origin}/complete-profile/${tenant.id}`;
@@ -519,6 +553,142 @@ export function TenantsView({
                   )}
                 </div>
               )}
+
+              {/* Police Verification (Bhaduat Nondhni) */}
+              <div className="space-y-3 rounded-2xl border border-border/80 bg-muted/40 p-3.5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
+                    {activeTenant.policeVerificationStatus === "verified" ? (
+                      <ShieldCheck className="h-4 w-4 text-[var(--fy-mark)]" />
+                    ) : (
+                      <ShieldAlert className="h-4 w-4 text-amber-600" />
+                    )}
+                    Police Verification
+                  </span>
+                  <Badge
+                    variant={
+                      activeTenant.policeVerificationStatus === "verified"
+                        ? "emerald"
+                        : activeTenant.policeVerificationStatus === "submitted"
+                          ? "secondary"
+                          : "amber"
+                    }
+                  >
+                    {activeTenant.policeVerificationStatus === "verified"
+                      ? "Verified"
+                      : activeTenant.policeVerificationStatus === "submitted"
+                        ? "Submitted"
+                        : "Pending"}
+                  </Badge>
+                </div>
+
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      printPoliceVerificationPdf(
+                        activeTenant,
+                        pgName,
+                        pgOwnerName,
+                        ownerPhone,
+                        pgArea
+                      )
+                    }
+                    className="h-8 justify-center text-[11px]"
+                  >
+                    <FileDown className="h-3.5 w-3.5" />
+                    Police Form PDF
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      const summary = [
+                        `Tenant Name: ${activeTenant.name}`,
+                        `Mobile: ${activeTenant.phone}`,
+                        `Aadhaar: ${activeTenant.aadhar || "Pending"}`,
+                        `Address: ${activeTenant.address || "Pending"}`,
+                        `Father/Guardian: ${activeTenant.fatherPhone || activeTenant.emergencyPhone || "-"}`,
+                        `Occupation: ${activeTenant.occupation || "Student"}`,
+                        `PG: ${pgName} (Room ${activeTenant.roomNumber})`,
+                        `Owner: ${pgOwnerName || "Owner"} (${ownerPhone || "-"})`,
+                      ].join("\n");
+                      navigator.clipboard?.writeText(summary);
+                      setCopiedPolice(true);
+                      setTimeout(() => setCopiedPolice(false), 2000);
+                    }}
+                    className="h-8 justify-center text-[11px]"
+                  >
+                    {copiedPolice ? (
+                      <>
+                        <Check className="h-3.5 w-3.5 text-[var(--fy-mark)]" />
+                        Copied
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3.5 w-3.5" />
+                        Copy Details
+                      </>
+                    )}
+                  </Button>
+                  <a
+                    href="https://gujhome.gujarat.gov.in/portal/"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex h-8 items-center justify-center gap-1 rounded-full border border-border bg-card px-2.5 text-[11px] font-semibold text-foreground transition-colors hover:bg-muted"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    GujHome Portal
+                  </a>
+                </div>
+
+                {onUpdatePoliceVerification && (
+                  <div className="flex flex-col gap-2 pt-1 sm:flex-row sm:items-center">
+                    <Select
+                      value={policeStatusInput}
+                      onChange={(e) =>
+                        setPoliceStatusInput(
+                          e.target.value as "pending" | "submitted" | "verified"
+                        )
+                      }
+                      className="h-8 text-xs sm:w-32"
+                    >
+                      <option value="pending">Pending</option>
+                      <option value="submitted">Submitted</option>
+                      <option value="verified">Verified</option>
+                    </Select>
+                    <Input
+                      value={policeRefInput}
+                      onChange={(e) => setPoliceRefInput(e.target.value)}
+                      placeholder="Portal Ref / Ack No."
+                      className="h-8 flex-1 text-xs"
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={savingPolice}
+                      onClick={async () => {
+                        setSavingPolice(true);
+                        try {
+                          await onUpdatePoliceVerification({
+                            tenantId: activeTenant.id,
+                            status: policeStatusInput,
+                            referenceNumber: policeRefInput,
+                          });
+                        } finally {
+                          setSavingPolice(false);
+                        }
+                      }}
+                      className="h-8 px-3 text-xs"
+                    >
+                      {savingPolice ? "Saving..." : "Save"}
+                    </Button>
+                  </div>
+                )}
+              </div>
             </CardContent>
           </Card>
 
@@ -599,6 +769,142 @@ export function TenantsView({
                   ))}
                 </div>
               )}
+
+              {/* Police Verification (Bhaduat Nondhni) */}
+              <div className="space-y-3 rounded-2xl border border-border/80 bg-muted/40 p-3.5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
+                    {activeTenant.policeVerificationStatus === "verified" ? (
+                      <ShieldCheck className="h-4 w-4 text-[var(--fy-mark)]" />
+                    ) : (
+                      <ShieldAlert className="h-4 w-4 text-amber-600" />
+                    )}
+                    Police Verification
+                  </span>
+                  <Badge
+                    variant={
+                      activeTenant.policeVerificationStatus === "verified"
+                        ? "emerald"
+                        : activeTenant.policeVerificationStatus === "submitted"
+                          ? "secondary"
+                          : "amber"
+                    }
+                  >
+                    {activeTenant.policeVerificationStatus === "verified"
+                      ? "Verified"
+                      : activeTenant.policeVerificationStatus === "submitted"
+                        ? "Submitted"
+                        : "Pending"}
+                  </Badge>
+                </div>
+
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      printPoliceVerificationPdf(
+                        activeTenant,
+                        pgName,
+                        pgOwnerName,
+                        ownerPhone,
+                        pgArea
+                      )
+                    }
+                    className="h-8 justify-center text-[11px]"
+                  >
+                    <FileDown className="h-3.5 w-3.5" />
+                    Police Form PDF
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      const summary = [
+                        `Tenant Name: ${activeTenant.name}`,
+                        `Mobile: ${activeTenant.phone}`,
+                        `Aadhaar: ${activeTenant.aadhar || "Pending"}`,
+                        `Address: ${activeTenant.address || "Pending"}`,
+                        `Father/Guardian: ${activeTenant.fatherPhone || activeTenant.emergencyPhone || "-"}`,
+                        `Occupation: ${activeTenant.occupation || "Student"}`,
+                        `PG: ${pgName} (Room ${activeTenant.roomNumber})`,
+                        `Owner: ${pgOwnerName || "Owner"} (${ownerPhone || "-"})`,
+                      ].join("\n");
+                      navigator.clipboard?.writeText(summary);
+                      setCopiedPolice(true);
+                      setTimeout(() => setCopiedPolice(false), 2000);
+                    }}
+                    className="h-8 justify-center text-[11px]"
+                  >
+                    {copiedPolice ? (
+                      <>
+                        <Check className="h-3.5 w-3.5 text-[var(--fy-mark)]" />
+                        Copied
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3.5 w-3.5" />
+                        Copy Details
+                      </>
+                    )}
+                  </Button>
+                  <a
+                    href="https://gujhome.gujarat.gov.in/portal/"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex h-8 items-center justify-center gap-1 rounded-full border border-border bg-card px-2.5 text-[11px] font-semibold text-foreground transition-colors hover:bg-muted"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    GujHome Portal
+                  </a>
+                </div>
+
+                {onUpdatePoliceVerification && (
+                  <div className="flex flex-col gap-2 pt-1 sm:flex-row sm:items-center">
+                    <Select
+                      value={policeStatusInput}
+                      onChange={(e) =>
+                        setPoliceStatusInput(
+                          e.target.value as "pending" | "submitted" | "verified"
+                        )
+                      }
+                      className="h-8 text-xs sm:w-32"
+                    >
+                      <option value="pending">Pending</option>
+                      <option value="submitted">Submitted</option>
+                      <option value="verified">Verified</option>
+                    </Select>
+                    <Input
+                      value={policeRefInput}
+                      onChange={(e) => setPoliceRefInput(e.target.value)}
+                      placeholder="Portal Ref / Ack No."
+                      className="h-8 flex-1 text-xs"
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={savingPolice}
+                      onClick={async () => {
+                        setSavingPolice(true);
+                        try {
+                          await onUpdatePoliceVerification({
+                            tenantId: activeTenant.id,
+                            status: policeStatusInput,
+                            referenceNumber: policeRefInput,
+                          });
+                        } finally {
+                          setSavingPolice(false);
+                        }
+                      }}
+                      className="h-8 px-3 text-xs"
+                    >
+                      {savingPolice ? "Saving..." : "Save"}
+                    </Button>
+                  </div>
+                )}
+              </div>
             </CardContent>
           </Card>
         </div>

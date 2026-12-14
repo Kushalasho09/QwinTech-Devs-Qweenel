@@ -1289,11 +1289,16 @@ export function DashboardShell() {
                           matchedPg?.profile?.guestPlateRate ?? 80
                         }
                         ownerPhone={matchedPg?.ownerPhone}
+                        pgOwnerName={matchedPg?.ownerName}
+                        pgArea={matchedPg?.area}
                         rooms={pgRooms}
                         tenants={filteredTenants}
                         paymentHistory={pgPaymentHistory}
                         onUpdateTenant={async (payload) => {
                           await mutateStore("update_tenant", payload);
+                        }}
+                        onUpdatePoliceVerification={async (payload) => {
+                          await mutateStore("update_police_verification", payload);
                         }}
                       />
                     )}
