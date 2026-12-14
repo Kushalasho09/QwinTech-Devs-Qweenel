@@ -766,7 +766,7 @@ export function ProfileView({
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className="lg:col-span-12">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
               <ShieldCheck className="h-4 w-4 text-[var(--fy-mark)]" />
@@ -779,6 +779,7 @@ export function ProfileView({
           </CardHeader>
           <CardContent className="space-y-3">
             <SignaturePad
+              label="Owner Digital Signature"
               value={ownerSignatureDataUrl}
               onChange={setOwnerSignatureDataUrl}
             />

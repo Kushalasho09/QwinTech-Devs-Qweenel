@@ -6,9 +6,14 @@ import { RotateCcw } from "lucide-react";
 interface SignaturePadProps {
   value?: string;
   onChange: (dataUrl: string) => void;
+  label?: string;
 }
 
-export function SignaturePad({ value, onChange }: SignaturePadProps) {
+export function SignaturePad({
+  value,
+  onChange,
+  label = "Tenant Digital Signature",
+}: SignaturePadProps) {
   const canvasRef = React.useRef<HTMLCanvasElement | null>(null);
   const drawing = React.useRef(false);
 
@@ -85,7 +90,7 @@ export function SignaturePad({ value, onChange }: SignaturePadProps) {
     <div className="space-y-1.5">
       <div className="flex items-center justify-between">
         <span className="text-xs font-medium text-muted-foreground">
-          Tenant Digital Signature
+          {label}
         </span>
         <button
           type="button"
