@@ -783,6 +783,16 @@ export function ProfileView({
               value={ownerSignatureDataUrl}
               onChange={setOwnerSignatureDataUrl}
             />
+            <div className="flex flex-wrap items-center gap-3 pt-1">
+              <Button type="submit" disabled={saving}>
+                {saving ? "Saving..." : "Save Signature & Profile"}
+              </Button>
+              {savedMsg && (
+                <span className="text-xs font-semibold text-[var(--fy-text)]">
+                  ✓ Saved!
+                </span>
+              )}
+            </div>
           </CardContent>
         </Card>
       </form>
