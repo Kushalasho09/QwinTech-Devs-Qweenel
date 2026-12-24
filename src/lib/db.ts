@@ -66,6 +66,9 @@ export interface SubscriptionPlan {
   billingNote: string;
   badge?: string;
   highlighted?: boolean;
+  durationDays?: number;
+  isTrial?: boolean;
+  maxPgs?: number;
   features: string[];
 }
 
@@ -111,6 +114,7 @@ export interface ComplaintRecord {
   assignedStaffPhone?: string;
   assignedNote?: string;
   assignedAt?: string;
+  staffTaskToken?: string;
   staffPhotoDataUrl?: string;
   staffRemarks?: string;
   staffCompletedAt?: string;
@@ -160,6 +164,8 @@ export interface QwinBotDb {
   chefCutoffTime: string;
   chefMessageTemplate: string;
   onboardingMessageTemplate?: string;
+  usedTrialGroupIds?: string[];
+  usedTrialUpiIds?: string[];
 }
 
 const DATA_DIR = path.join(process.cwd(), "data");
@@ -182,6 +188,26 @@ const DEFAULT_TIMINGS: Record<MealType, MealScheduleConfig> = {
 };
 
 export const DEFAULT_PLANS: SubscriptionPlan[] = [
+  {
+    id: "trial-14",
+    name: "14-Day Pro Trial",
+    tagline: "Multi-PG Starter Top-Up · Up to 2 PGs",
+    priceMonthly: 99,
+    billingNote: "one-time 14-day trial · Up to 2 PGs",
+    badge: "14-Day Trial",
+    highlighted: false,
+    durationDays: 14,
+    isTrial: true,
+    maxPgs: 2,
+    features: [
+      "14 Days Full Pro + Multi-PG Access (Up to 2 PGs)",
+      "Unlimited Beds Across Both Trial Properties",
+      "Daily WhatsApp Meal Polls & Chef Headcount",
+      "Rent & Electricity Meter Split + UPI Receipts",
+      "Staff Complaint Photo Proof & Digital KYC",
+      "Upgrade to Pro Anytime",
+    ],
+  },
   {
     id: "starter",
     name: "Starter",
@@ -271,111 +297,137 @@ const INITIAL_EMPTY_DB: QwinBotDb = {
   chefCutoffTime: "18:00",
   chefMessageTemplate: "",
   onboardingMessageTemplate: DEFAULT_ONBOARDING_MESSAGE_TEMPLATE,
+  usedTrialGroupIds: [],
+  usedTrialUpiIds: [],
 };
 
+let dbWriteQueue: Promise<void> = Promise.resolve();
+
+/** Serialize async read-modify-write cycles to prevent lost updates under concurrent requests. */
+export function withDbLock<T>(fn: () => Promise<T> | T): Promise<T> {
+  const run = dbWriteQueue.then(() => fn());
+  dbWriteQueue = run.then(
+    () => undefined,
+    () => undefined
+  );
+  return run;
+}
+
 export function readDb(): QwinBotDb {
-  try {
-    if (!fs.existsSync(DATA_DIR)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
-    }
-    if (!fs.existsSync(DB_PATH)) {
-      fs.writeFileSync(DB_PATH, JSON.stringify(INITIAL_EMPTY_DB, null, 2));
-      return structuredClone(INITIAL_EMPTY_DB);
-    }
-    const raw = fs.readFileSync(DB_PATH, "utf-8");
-    const parsed = JSON.parse(raw) as Partial<QwinBotDb>;
-    const nowMs = Date.now();
-    let promoted = false;
-    const pgClients = (Array.isArray(parsed.pgClients) ? parsed.pgClients : []).map(
-      (c) => {
-        if (c.scheduledPlan && new Date(c.scheduledPlan.startsAt).getTime() <= nowMs) {
-          promoted = true;
-          const sp = c.scheduledPlan;
-          return {
-            ...c,
-            status: "active" as const,
-            botOnline: true,
-            planId: sp.planId,
-            plan: sp.planLabel,
-            monthlyFee: sp.monthlyFee,
-            planStartedAt: sp.startsAt,
-            planExpiresAt: sp.expiresAt,
-            scheduledPlan: undefined,
-            expiryReminderSentFor: undefined,
-          };
-        }
-        return c;
-      }
-    );
-    const result: QwinBotDb = {
-      pgClients,
-      rooms: Array.isArray(parsed.rooms) ? parsed.rooms : [],
-      tenants: Array.isArray(parsed.tenants) ? parsed.tenants : [],
-      weeklyMenu:
-        Array.isArray(parsed.weeklyMenu) && parsed.weeklyMenu.length === 7
-          ? parsed.weeklyMenu
-          : EMPTY_MENU,
-      pgMenus:
-        parsed.pgMenus && typeof parsed.pgMenus === "object"
-          ? parsed.pgMenus
-          : {},
-      quickDishes: parsed.quickDishes ?? structuredClone(QUICK_DISHES),
-      mealTimings: parsed.mealTimings ?? structuredClone(DEFAULT_TIMINGS),
-      paymentHistory: Array.isArray(parsed.paymentHistory)
-        ? parsed.paymentHistory
-        : [],
-      paymentProofs: Array.isArray(parsed.paymentProofs)
-        ? parsed.paymentProofs
-        : [],
-      plans:
-        Array.isArray(parsed.plans) && parsed.plans.length > 0
-          ? parsed.plans
-          : structuredClone(DEFAULT_PLANS),
-      subscriptionRequests: Array.isArray(parsed.subscriptionRequests)
-        ? parsed.subscriptionRequests
-        : [],
-      razorpayPayments: Array.isArray(parsed.razorpayPayments)
-        ? parsed.razorpayPayments
-        : [],
-      adminPaymentSettings: parsed.adminPaymentSettings?.upiId
-        ? {
-            upiId: parsed.adminPaymentSettings.upiId,
-            payeeName:
-              parsed.adminPaymentSettings.payeeName || "Qwintech Devs",
-            qrDataUrl: parsed.adminPaymentSettings.qrDataUrl || "",
-          }
-        : structuredClone(DEFAULT_ADMIN_PAYMENT),
-      complaints: Array.isArray(parsed.complaints) ? parsed.complaints : [],
-      chefs: Array.isArray(parsed.chefs) ? parsed.chefs : [],
-      staff: Array.isArray(parsed.staff) ? parsed.staff : [],
-      chefAutoSend:
-        typeof parsed.chefAutoSend === "boolean" ? parsed.chefAutoSend : true,
-      chefCutoffTime:
-        typeof parsed.chefCutoffTime === "string" && parsed.chefCutoffTime
-          ? parsed.chefCutoffTime
-          : "18:00",
-      chefMessageTemplate:
-        typeof parsed.chefMessageTemplate === "string"
-          ? parsed.chefMessageTemplate
-          : "",
-      onboardingMessageTemplate:
-        typeof parsed.onboardingMessageTemplate === "string" &&
-        parsed.onboardingMessageTemplate.trim()
-          ? parsed.onboardingMessageTemplate
-          : DEFAULT_ONBOARDING_MESSAGE_TEMPLATE,
-    };
-    if (promoted) {
-      fs.writeFileSync(DB_PATH, JSON.stringify(result, null, 2));
-    }
-    return result;
-  } catch {
+  if (!fs.existsSync(DATA_DIR)) {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+  }
+  if (!fs.existsSync(DB_PATH)) {
+    writeDb(structuredClone(INITIAL_EMPTY_DB));
     return structuredClone(INITIAL_EMPTY_DB);
   }
+  const raw = fs.readFileSync(DB_PATH, "utf-8");
+  const parsed = JSON.parse(raw) as Partial<QwinBotDb>;
+  const nowMs = Date.now();
+  let promoted = false;
+  const pgClients = (Array.isArray(parsed.pgClients) ? parsed.pgClients : []).map(
+    (c) => {
+      if (c.scheduledPlan && new Date(c.scheduledPlan.startsAt).getTime() <= nowMs) {
+        promoted = true;
+        const sp = c.scheduledPlan;
+        return {
+          ...c,
+          status: "active" as const,
+          botOnline: true,
+          planId: sp.planId,
+          plan: sp.planLabel,
+          monthlyFee: sp.monthlyFee,
+          planStartedAt: sp.startsAt,
+          planExpiresAt: sp.expiresAt,
+          scheduledPlan: undefined,
+          expiryReminderSentFor: undefined,
+        };
+      }
+      return c;
+    }
+  );
+  const result: QwinBotDb = {
+    pgClients,
+    rooms: Array.isArray(parsed.rooms) ? parsed.rooms : [],
+    tenants: Array.isArray(parsed.tenants) ? parsed.tenants : [],
+    weeklyMenu:
+      Array.isArray(parsed.weeklyMenu) && parsed.weeklyMenu.length === 7
+        ? parsed.weeklyMenu
+        : EMPTY_MENU,
+    pgMenus:
+      parsed.pgMenus && typeof parsed.pgMenus === "object"
+        ? parsed.pgMenus
+        : {},
+    quickDishes: parsed.quickDishes ?? structuredClone(QUICK_DISHES),
+    mealTimings: parsed.mealTimings ?? structuredClone(DEFAULT_TIMINGS),
+    paymentHistory: Array.isArray(parsed.paymentHistory)
+      ? parsed.paymentHistory
+      : [],
+    paymentProofs: Array.isArray(parsed.paymentProofs)
+      ? parsed.paymentProofs
+      : [],
+    plans:
+      Array.isArray(parsed.plans) && parsed.plans.length > 0
+        ? parsed.plans.some((p) => p.id === "trial-14")
+          ? parsed.plans
+          : [DEFAULT_PLANS[0], ...parsed.plans]
+        : structuredClone(DEFAULT_PLANS),
+    subscriptionRequests: Array.isArray(parsed.subscriptionRequests)
+      ? parsed.subscriptionRequests
+      : [],
+    razorpayPayments: Array.isArray(parsed.razorpayPayments)
+      ? parsed.razorpayPayments
+      : [],
+    adminPaymentSettings: parsed.adminPaymentSettings?.upiId
+      ? {
+          upiId: parsed.adminPaymentSettings.upiId,
+          payeeName:
+            parsed.adminPaymentSettings.payeeName || "Qwintech Devs",
+          qrDataUrl: parsed.adminPaymentSettings.qrDataUrl || "",
+        }
+      : structuredClone(DEFAULT_ADMIN_PAYMENT),
+    complaints: Array.isArray(parsed.complaints) ? parsed.complaints : [],
+    chefs: Array.isArray(parsed.chefs) ? parsed.chefs : [],
+    staff: Array.isArray(parsed.staff) ? parsed.staff : [],
+    chefAutoSend:
+      typeof parsed.chefAutoSend === "boolean" ? parsed.chefAutoSend : true,
+    chefCutoffTime:
+      typeof parsed.chefCutoffTime === "string" && parsed.chefCutoffTime
+        ? parsed.chefCutoffTime
+        : "18:00",
+    chefMessageTemplate:
+      typeof parsed.chefMessageTemplate === "string"
+        ? parsed.chefMessageTemplate
+        : "",
+    onboardingMessageTemplate:
+      typeof parsed.onboardingMessageTemplate === "string" &&
+      parsed.onboardingMessageTemplate.trim()
+        ? parsed.onboardingMessageTemplate
+        : DEFAULT_ONBOARDING_MESSAGE_TEMPLATE,
+    usedTrialGroupIds: Array.isArray(parsed.usedTrialGroupIds)
+      ? parsed.usedTrialGroupIds
+      : [],
+    usedTrialUpiIds: Array.isArray(parsed.usedTrialUpiIds)
+      ? parsed.usedTrialUpiIds
+      : [],
+  };
+  if (promoted) {
+    writeDb(result);
+  }
+  return result;
 }
 
 export function writeDb(db: QwinBotDb): void {
   if (!fs.existsSync(DATA_DIR)) {
     fs.mkdirSync(DATA_DIR, { recursive: true });
   }
-  fs.writeFileSync(DB_PATH, JSON.stringify(db, null, 2));
+  const tmpPath = `${DB_PATH}.${process.pid}.${Date.now()}.tmp`;
+  try {
+    fs.writeFileSync(tmpPath, JSON.stringify(db, null, 2), "utf-8");
+    fs.renameSync(tmpPath, DB_PATH);
+  } finally {
+    if (fs.existsSync(tmpPath)) {
+      fs.unlinkSync(tmpPath);
+    }
+  }
 }

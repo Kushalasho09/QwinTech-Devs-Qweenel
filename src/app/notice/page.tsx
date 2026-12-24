@@ -227,12 +227,16 @@ export default function NoticeFormPage() {
 
               <label className="grid gap-1 text-xs font-medium text-muted-foreground">
                 Move-Out / Vacating Date
-                <Input
-                  type="date"
-                  value={vacatingDate}
-                  onChange={(e) => setVacatingDate(e.target.value)}
-                  required
-                />
+                <div className="relative">
+                  <Input
+                    type="date"
+                    value={vacatingDate}
+                    onChange={(e) => setVacatingDate(e.target.value)}
+                    className="pr-10"
+                    required
+                  />
+                  <CalendarClock className="pointer-events-none absolute top-1/2 right-3.5 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                </div>
               </label>
 
               {activeTenant && (
@@ -268,7 +272,7 @@ export default function NoticeFormPage() {
                 <Input
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
-                  placeholder="e.g., Course completed / Job relocation"
+                  placeholder="e.g. Moving out / Job change"
                 />
               </label>
 

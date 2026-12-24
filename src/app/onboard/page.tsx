@@ -71,7 +71,7 @@ export default function OnboardPage() {
   };
 
   React.useEffect(() => {
-    fetch("/api/store", { cache: "no-store" })
+    fetch("/api/store?public=1", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .then((db) => {
         if (db?.onboardingMessageTemplate) {
@@ -244,6 +244,13 @@ export default function OnboardPage() {
         showDuplicatePhoneAlert();
         return;
       }
+      if (!storeRes.ok) {
+        const errData = await storeRes.json().catch(() => ({}));
+        setSnackbar(
+          errData?.error || "Could not create PG account. Please try again."
+        );
+        return;
+      }
 
       // Automatically send 4-digit login code from Qweenel's linked company WhatsApp number
       const defaultTemplate = [
@@ -265,15 +272,22 @@ export default function OnboardPage() {
         .replaceAll("{{code}}", tempPass)
         .replaceAll("{{area}}", newPg.area);
 
-      fetch("/api/whatsapp", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "send-dm",
-          phone: newPg.ownerPhone,
-          message: welcomeMsg,
-        }),
-      }).catch(() => {});
+      let waDelivered = false;
+      try {
+        const waRes = await fetch("/api/whatsapp", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "send-dm",
+            phone: newPg.ownerPhone,
+            message: welcomeMsg,
+          }),
+        });
+        const waData = await waRes.json().catch(() => ({}));
+        waDelivered = Boolean(waRes.ok && waData?.ok !== false && waData?.connected !== false);
+      } catch {
+        waDelivered = false;
+      }
 
       // Auto-authenticate owner and land directly in dashboard
       const authRes = await fetch("/api/owner-auth", {
@@ -296,7 +310,7 @@ export default function OnboardPage() {
         phone: newPg.ownerPhone,
         tempPass,
       });
-      setWaStatus("sent");
+      setWaStatus(waDelivered ? "sent" : "not_linked");
     } catch {
       setCreatedCreds({
         pgName: newPg.name,
@@ -456,14 +470,14 @@ export default function OnboardPage() {
                 </label>
 
                 <div className="space-y-1.5">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <label className="text-xs font-medium text-muted-foreground">
-                      PG Address (OpenStreetMap Free)
+                      PG Address
                     </label>
                     <button
                       type="button"
                       onClick={handleUseCurrentLocation}
-                      className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-semibold text-[var(--fy-text)] hover:underline"
+                      className="inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap text-[11px] font-semibold text-[var(--fy-text)] hover:underline"
                     >
                       <LocateFixed className="h-3 w-3" />
                       {locating ? "Detecting..." : "Use GPS"}
@@ -478,7 +492,7 @@ export default function OnboardPage() {
                         setCoords(null);
                         setAddress(e.target.value);
                       }}
-                      placeholder="Type area, e.g. Navrangpura Ahmedabad"
+                      placeholder="e.g. Navrangpura, Ahmedabad"
                       className="pl-10"
                       required
                     />
@@ -520,12 +534,12 @@ export default function OnboardPage() {
           )}
         </motion.div>
 
-        <div className="flex items-center justify-between text-[11px] text-[var(--fy-faint)]">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--fy-faint)]">
           <span className="inline-flex items-center gap-1.5">
             <ShieldCheck className="h-3.5 w-3.5 text-[var(--fy-mark)]" />
             Powered by Qwintech Devs
           </span>
-          <span>Free OpenStreetMap Lookup</span>
+          <span>Instant PG Setup</span>
         </div>
       </div>
 

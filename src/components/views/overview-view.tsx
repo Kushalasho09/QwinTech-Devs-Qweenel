@@ -4,6 +4,7 @@ import * as React from "react";
 import { motion } from "motion/react";
 import {
   ArrowUpRight,
+  BellRing,
   Check,
   CheckCircle2,
   ChevronUp,
@@ -11,6 +12,7 @@ import {
   MessageSquare,
   Plus,
   Send,
+  Utensils,
   XCircle,
 } from "lucide-react";
 import {
@@ -142,16 +144,57 @@ export function OverviewView({
   return (
     <div className="space-y-5">
       {/* Header + Pill CTAs */}
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between sm:gap-4">
         <div>
-          <h1 className="text-[30px] font-semibold leading-[1.1] tracking-[-0.035em] sm:text-[36px]">
+          <h1 className="text-[28px] font-semibold leading-[1.1] tracking-[-0.035em] sm:text-[36px]">
             Dashboard
           </h1>
-          <p className="mt-1.5 text-[15px] text-muted-foreground">
+          <p className="mt-1.5 hidden text-[15px] text-muted-foreground sm:block">
             Everything your PG kitchen, rooms, and WhatsApp bot are doing today.
           </p>
         </div>
-        <div className="flex flex-wrap gap-2.5">
+
+        {/* Mobile-only compact 2x2 quick shortcuts */}
+        <div className="grid grid-cols-2 gap-2 sm:hidden">
+          <Button
+            size="sm"
+            onClick={() => onNavigate("rooms")}
+            className="h-9 justify-center text-xs"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Add Room
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => onNavigate("bot")}
+            className="h-9 justify-center text-xs"
+          >
+            <MessageSquare className="h-3.5 w-3.5 text-[var(--fy-mark)]" />
+            Meal Poll
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => onNavigate("billing")}
+            className="h-9 justify-center text-xs"
+          >
+            <BellRing className="h-3.5 w-3.5 text-[var(--fy-mark)]" />
+            Rent Alert
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => onNavigate("menu")}
+            className="h-9 justify-center text-xs"
+          >
+            <Utensils className="h-3.5 w-3.5 text-[var(--fy-mark)]" />
+            Edit Menu
+          </Button>
+        </div>
+
+        {/* Desktop CTAs (untouched) */}
+        <div className="hidden flex-wrap gap-2.5 sm:flex">
           <Button onClick={() => onNavigate("rooms")}>
             <Plus className="h-4 w-4" />
             Add Room / Tenant
@@ -163,33 +206,33 @@ export function OverviewView({
       </div>
 
       {/* 4-Card Fernly KPI Strip */}
-      <div className="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
-        {kpis.map((k) => (
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5 xl:grid-cols-4">
+        {kpis.map((k, idx) => (
           <motion.article
             key={k.title}
             whileHover={{ y: -4, transition: { duration: 0.35 } }}
-            className={`relative flex min-h-[156px] flex-col rounded-[20px] p-5 shadow-[var(--fy-shadow)] ${
-              k.hero ? "fy-hero" : "bg-card"
-            }`}
+            className={`relative flex min-h-[124px] flex-col rounded-[20px] p-4 shadow-[var(--fy-shadow)] sm:min-h-[156px] sm:p-5 ${
+              k.hero ? "fy-hero col-span-2 sm:col-span-1" : "bg-card"
+            } ${idx === 3 ? "col-span-2 sm:col-span-1" : ""}`}
           >
             <div className="flex items-start justify-between gap-2">
-              <h2 className="text-[15.5px] font-medium tracking-[-0.015em]">
+              <h2 className="text-[14px] font-medium tracking-[-0.015em] sm:text-[15.5px]">
                 {k.title}
               </h2>
               <button
                 type="button"
                 onClick={() => onNavigate(k.target)}
                 aria-label={`Open ${k.title}`}
-                className={`grid h-9 w-9 shrink-0 cursor-pointer place-items-center rounded-full transition-transform duration-300 hover:rotate-45 ${
+                className={`grid h-8 w-8 shrink-0 cursor-pointer place-items-center rounded-full transition-transform duration-300 hover:rotate-45 sm:h-9 sm:w-9 ${
                   k.hero
                     ? "bg-[#f1f8f3] text-[var(--fy-950)] hover:bg-[var(--fy-400)]"
                     : "shadow-[inset_0_0_0_1.5px_currentColor] hover:bg-foreground hover:text-card"
                 }`}
               >
-                <ArrowUpRight className="h-4 w-4" />
+                <ArrowUpRight className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
               </button>
             </div>
-            <p className="mt-auto pt-3 text-[42px] font-semibold leading-none tracking-[-0.04em]">
+            <p className="mt-auto pt-2 text-[32px] font-semibold leading-none tracking-[-0.04em] sm:pt-3 sm:text-[42px]">
               {k.value}
             </p>
             <p
@@ -305,11 +348,10 @@ export function OverviewView({
 
           <Button
             className="mt-5 w-full"
-            onClick={handleSendSummary}
-            disabled={tenants.length === 0}
+            onClick={() => onNavigate("bot")}
           >
             <MessageSquare className="h-4 w-4" />
-            {summarySent ? "Summary Sent" : "Post Poll to Group"}
+            Post Poll in WhatsApp Bot
           </Button>
         </Card>
 
@@ -401,8 +443,8 @@ export function OverviewView({
         </div>
       </div>
 
-      {/* Tenant Activity Table */}
-      <Card>
+      {/* Tenant Activity Table (Desktop/Tablet only) */}
+      <Card className="hidden sm:block">
         <CardTitle>Recent Tenant Responses ({activeMeal})</CardTitle>
         {tenants.length === 0 ? (
           <div className="py-8 text-center">

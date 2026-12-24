@@ -5,15 +5,13 @@ import { motion, AnimatePresence } from "motion/react";
 import {
   BedDouble,
   CalendarClock,
-  Check,
-  Copy,
+  ChevronDown,
   FileDown,
   FileSpreadsheet,
   Pencil,
   Plus,
   Upload,
   UserPlus,
-  Users,
   X,
 } from "lucide-react";
 import {
@@ -121,6 +119,9 @@ function parseRoomsCsvText(text: string): CsvImportRow[] {
   const iDeposit = idx(["depositamount", "deposit"]);
   const iOcc = idx(["occupation", "role", "job"]);
 
+  const parseNum = (raw?: string) =>
+    Number(String(raw || "").replace(/[₹,\s]/g, ""));
+
   const rows: CsvImportRow[] = [];
   for (let r = 1; r < lines.length; r++) {
     const cols = parseCsvLine(lines[r]);
@@ -130,12 +131,12 @@ function parseRoomsCsvText(text: string): CsvImportRow[] {
       roomNumber,
       floor: iFloor >= 0 ? cols[iFloor] || "" : "",
       type: iType >= 0 ? cols[iType] || "AC" : "AC",
-      totalBeds: iBeds >= 0 ? Number(cols[iBeds]) || 2 : 2,
-      rentPerBed: iRent >= 0 ? Number(cols[iRent]) || 7000 : 7000,
-      prevMeter: iMeter >= 0 ? Number(cols[iMeter]) || 0 : 0,
+      totalBeds: iBeds >= 0 ? parseNum(cols[iBeds]) || 2 : 2,
+      rentPerBed: iRent >= 0 ? parseNum(cols[iRent]) || 7000 : 7000,
+      prevMeter: iMeter >= 0 ? parseNum(cols[iMeter]) || 0 : 0,
       tenantName: iTName >= 0 ? cols[iTName] || "" : "",
       tenantPhone: iTPhone >= 0 ? cols[iTPhone] || "" : "",
-      depositAmount: iDeposit >= 0 ? Number(cols[iDeposit]) || 0 : 0,
+      depositAmount: iDeposit >= 0 ? parseNum(cols[iDeposit]) || 0 : 0,
       occupation: iOcc >= 0 ? cols[iOcc] || "" : "",
     });
   }
@@ -185,8 +186,19 @@ export function RoomsView({
   onRemoveTenant,
   onImportCsv,
 }: RoomsViewProps) {
-  const [subTab, setSubTab] = React.useState<"rooms" | "tenants">("rooms");
   const [filter, setFilter] = React.useState<"all" | "vacant">("all");
+  const [expandedRoomIds, setExpandedRoomIds] = React.useState<
+    Record<string, boolean>
+  >({});
+  const toggleRoomExpanded = React.useCallback(
+    (roomId: string, currentlyExpanded: boolean) => {
+      setExpandedRoomIds((prev) => ({
+        ...prev,
+        [roomId]: !currentlyExpanded,
+      }));
+    },
+    []
+  );
   const [showRoomModal, setShowRoomModal] = React.useState(false);
   const [editingRoom, setEditingRoom] = React.useState<Room | null>(null);
   const [showTenantModal, setShowTenantModal] = React.useState(false);
@@ -383,7 +395,6 @@ export function RoomsView({
     resetTenantForm();
   };
 
-  const [copiedNoticeLink, setCopiedNoticeLink] = React.useState(false);
   const [showCsvModal, setShowCsvModal] = React.useState(false);
   const [csvRows, setCsvRows] = React.useState<CsvImportRow[]>([]);
   const [csvFileName, setCsvFileName] = React.useState("");
@@ -407,6 +418,7 @@ export function RoomsView({
     e: React.ChangeEvent<HTMLInputElement>
   ) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     setCsvError("");
     setCsvResult("");
     if (!file) {
@@ -454,60 +466,64 @@ export function RoomsView({
     : 1;
 
   return (
-    <div className="space-y-6">
-      {/* Top Sub-Tab Switcher: Rooms & Beds | All Tenants */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex rounded-full bg-card p-1 shadow-[var(--fy-shadow)]">
-          <button
-            type="button"
-            onClick={() => setSubTab("rooms")}
-            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold transition-all ${
-              subTab === "rooms"
-                ? "fy-primary"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            <BedDouble className="h-3.5 w-3.5" />
-            Rooms &amp; Beds ({rooms.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setSubTab("tenants")}
-            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold transition-all ${
-              subTab === "tenants"
-                ? "fy-primary"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            <Users className="h-3.5 w-3.5" />
-            All Tenants ({tenants.length})
-          </button>
-        </div>
-
-        <div className="flex flex-wrap gap-2">
+    <div className="space-y-4">
+      {/* Symmetric Top Bar: Primary 50/50 Actions + Balanced Filter/CSV Row */}
+      <div className="flex flex-col gap-2.5 sm:flex-row-reverse sm:items-center sm:justify-between">
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
           <Button
-            type="button"
             size="sm"
             variant="outline"
-            onClick={() => {
-              const url = `${window.location.origin}/notice`;
-              navigator.clipboard?.writeText(url);
-              setCopiedNoticeLink(true);
-              setTimeout(() => setCopiedNoticeLink(false), 2000);
-            }}
+            className="w-full justify-center sm:w-auto"
+            disabled={
+              isStarterPlan &&
+              rooms.reduce((s, r) => s + r.totalBeds, 0) >= 20
+            }
+            onClick={openAddRoom}
           >
-            {copiedNoticeLink ? (
-              <>
-                <Check className="h-3.5 w-3.5 text-[var(--fy-mark)]" />
-                Notice Link Copied!
-              </>
-            ) : (
-              <>
-                <Copy className="h-3.5 w-3.5" />
-                Copy Notice Link
-              </>
-            )}
+            <Plus className="h-3.5 w-3.5" />
+            {isStarterPlan && rooms.reduce((s, r) => s + r.totalBeds, 0) >= 20
+              ? "20-Bed Limit"
+              : "Room"}
           </Button>
+          <Button
+            size="sm"
+            className="w-full justify-center sm:w-auto"
+            onClick={() => openAssignToRoom()}
+            disabled={vacantRooms.length === 0}
+          >
+            <UserPlus className="h-3.5 w-3.5" />
+            {rooms.length > 0 && vacantRooms.length === 0
+              ? "All Full"
+              : "Tenant"}
+          </Button>
+        </div>
+
+        <div className="flex items-center justify-between gap-2 sm:justify-start">
+          <div className="inline-flex rounded-full bg-card p-1 shadow-[var(--fy-shadow)]">
+            <button
+              type="button"
+              onClick={() => setFilter("all")}
+              className={`cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all ${
+                filter === "all"
+                  ? "fy-primary"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              All ({rooms.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setFilter("vacant")}
+              className={`cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all ${
+                filter === "vacant"
+                  ? "fy-primary"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              Vacant ({vacantRooms.length})
+            </button>
+          </div>
+
           {!isStarterPlan && (
             <Button
               size="sm"
@@ -522,157 +538,10 @@ export function RoomsView({
               Import CSV
             </Button>
           )}
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={
-              isStarterPlan &&
-              rooms.reduce((s, r) => s + r.totalBeds, 0) >= 20
-            }
-            onClick={openAddRoom}
-          >
-            <Plus className="h-3.5 w-3.5" />
-            {isStarterPlan && rooms.reduce((s, r) => s + r.totalBeds, 0) >= 20
-              ? "20-Bed Starter Limit"
-              : "Add Room"}
-          </Button>
-          <Button
-            size="sm"
-            onClick={() => openAssignToRoom()}
-            disabled={vacantRooms.length === 0}
-          >
-            <UserPlus className="h-3.5 w-3.5" />
-            {rooms.length > 0 && vacantRooms.length === 0
-              ? "All Rooms Full"
-              : "Add Tenant"}
-          </Button>
         </div>
       </div>
 
-      {subTab === "tenants" ? (
-        /* ALL TENANTS DIRECTORY */
-        tenants.length === 0 ? (
-          <Card className="py-12 text-center">
-            <Users className="mx-auto h-10 w-10 text-muted-foreground" />
-            <h2 className="mt-3 text-base font-semibold">No tenants yet</h2>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Add a room and register your first tenant with KYC, deposit, and
-              digital signature.
-            </p>
-          </Card>
-        ) : (
-          <div className="grid gap-4 md:grid-cols-2">
-            {tenants.map((t) => (
-              <Card key={t.id} className="flex flex-col justify-between gap-4">
-                <div className="space-y-3">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <h3 className="text-base font-semibold text-foreground">
-                        {t.name}
-                      </h3>
-                      <p className="font-mono text-xs text-muted-foreground">
-                        Room {t.roomNumber} · {t.bedLabel} · {t.phone}
-                      </p>
-                    </div>
-                    {t.signatureDataUrl ? (
-                      <Badge variant="emerald">Signed</Badge>
-                    ) : (
-                      <Badge variant="amber">No Sign</Badge>
-                    )}
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2 rounded-2xl bg-muted/50 p-3 text-xs">
-                    <div>
-                      <p className="text-[10.5px] text-muted-foreground">
-                        Security Deposit
-                      </p>
-                      <p className="font-mono font-semibold text-foreground">
-                        ₹{Number(t.depositAmount || 0).toLocaleString("en-IN")}
-                      </p>
-                      {t.depositDate && (
-                        <p className="text-[10px] text-muted-foreground">
-                          {t.depositDate}
-                        </p>
-                      )}
-                    </div>
-                    <div>
-                      <p className="text-[10.5px] text-muted-foreground">
-                        Aadhar No.
-                      </p>
-                      <p className="font-mono font-medium text-foreground">
-                        {t.aadhar || "—"}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-[10.5px] text-muted-foreground">
-                        Father&apos;s Contact
-                      </p>
-                      <p className="font-mono text-foreground">
-                        {t.fatherPhone || "—"}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-[10.5px] text-muted-foreground">
-                        Occupation / College
-                      </p>
-                      <p className="truncate text-foreground">
-                        {t.occupation || "—"}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2 border-t border-border pt-3">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => openEditTenant(t)}
-                  >
-                    <Pencil className="h-3.5 w-3.5" />
-                    Edit Details
-                  </Button>
-                  <Button
-                    size="sm"
-                    onClick={() =>
-                      printTenantRegistrationPdf(t, pgName, rentDueDay)
-                    }
-                  >
-                    <FileDown className="h-3.5 w-3.5" />
-                    PDF Form
-                  </Button>
-                </div>
-              </Card>
-            ))}
-          </div>
-        )
-      ) : (
-        /* ROOMS & BEDS VIEW */
-        <>
-          <div className="inline-flex rounded-full bg-card p-1 shadow-[var(--fy-shadow)]">
-            <button
-              type="button"
-              onClick={() => setFilter("all")}
-              className={`cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all ${
-                filter === "all"
-                  ? "fy-primary"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              All Rooms ({rooms.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setFilter("vacant")}
-              className={`cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all ${
-                filter === "vacant"
-                  ? "fy-primary"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              Has Vacant Beds ({vacantRooms.length})
-            </button>
-          </div>
-
+      <>
           {filteredRooms.length === 0 ? (
             <Card className="py-12 text-center">
               <BedDouble className="mx-auto h-10 w-10 text-muted-foreground" />
@@ -692,132 +561,152 @@ export function RoomsView({
               </Button>
             </Card>
           ) : (
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid items-start gap-2.5 lg:grid-cols-2">
               {filteredRooms.map((room) => {
                 const roomTenants = tenants.filter((t) => t.roomId === room.id);
                 const vacantCount = Math.max(
                   0,
                   room.totalBeds - roomTenants.length
                 );
+                const isExpanded = Boolean(expandedRoomIds[room.id]);
 
                 return (
-                  <Card key={room.id}>
-                    <CardHeader className="flex flex-row items-start justify-between pb-3">
-                      <div>
+                  <Card key={room.id} className="overflow-hidden p-0">
+                    <button
+                      type="button"
+                      onClick={() => toggleRoomExpanded(room.id, isExpanded)}
+                      aria-expanded={isExpanded}
+                      className="flex w-full cursor-pointer items-center justify-between gap-2 px-4 py-3 text-left transition-colors hover:bg-muted/30"
+                    >
+                      <div className="min-w-0">
                         <div className="flex items-center gap-2">
-                          <CardTitle className="text-base">
+                          <span className="text-sm font-semibold text-foreground">
                             Room {room.number}
-                          </CardTitle>
+                          </span>
                           <Badge variant="secondary">{room.type}</Badge>
                         </div>
-                        <CardDescription className="mt-1">
+                        <p className="mt-0.5 truncate text-xs text-muted-foreground">
                           {room.floor ? `${room.floor} · ` : ""}₹
-                          {room.rentPerBed.toLocaleString("en-IN")}/bed
-                        </CardDescription>
+                          {room.rentPerBed.toLocaleString("en-IN")}/bed ·{" "}
+                          {roomTenants.length}/{room.totalBeds} occupied
+                        </p>
                       </div>
 
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex shrink-0 items-center gap-2">
                         {vacantCount > 0 ? (
                           <Badge variant="emerald">{vacantCount} Vacant</Badge>
                         ) : (
                           <Badge variant="outline">Full</Badge>
                         )}
-                        <button
-                          type="button"
-                          onClick={() => openEditRoom(room)}
-                          aria-label={`Edit Room ${room.number}`}
-                          className="grid h-7 w-7 cursor-pointer place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                        >
-                          <Pencil className="h-3.5 w-3.5" />
-                        </button>
+                        <ChevronDown
+                          className={`h-4 w-4 text-muted-foreground transition-transform duration-200 ${
+                            isExpanded ? "rotate-180" : ""
+                          }`}
+                        />
                       </div>
-                    </CardHeader>
+                    </button>
 
-                    <CardContent className="space-y-2.5">
-                      {Array.from({ length: room.totalBeds }).map((_, idx) => {
-                        const tenant = roomTenants[idx];
-                        if (tenant) {
-                          return (
-                            <div
-                              key={tenant.id}
-                              className="flex items-center justify-between rounded-xl border border-border bg-muted/40 px-3 py-2 text-xs"
-                            >
-                              <button
-                                type="button"
-                                onClick={() => openEditTenant(tenant)}
-                                className="flex cursor-pointer items-center gap-2 text-left"
-                              >
-                                <BedDouble className="h-3.5 w-3.5 text-muted-foreground" />
-                                <div>
-                                  <p className="font-medium text-foreground hover:underline">
-                                    {tenant.name}
-                                  </p>
-                                  <p className="font-mono text-[11px] text-muted-foreground">
-                                    {tenant.phone}
-                                  </p>
-                                  {tenant.noticeStatus === "active" &&
-                                    tenant.vacatingDate && (
-                                      <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
-                                        <CalendarClock className="h-2.5 w-2.5" />
-                                        Vacating {tenant.vacatingDate}
-                                      </span>
-                                    )}
-                                </div>
-                              </button>
-
-                              <div className="flex items-center gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    printTenantRegistrationPdf(
-                                      tenant,
-                                      pgName,
-                                      rentDueDay
-                                    )
-                                  }
-                                  title="Download Registration PDF"
-                                  className="grid h-6 w-6 cursor-pointer place-items-center rounded-full text-muted-foreground hover:bg-card hover:text-[var(--fy-text)]"
-                                >
-                                  <FileDown className="h-3.5 w-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => onRemoveTenant(tenant.id)}
-                                  aria-label={`Vacate ${tenant.name}`}
-                                  className="grid h-6 w-6 cursor-pointer place-items-center rounded-full text-muted-foreground/70 hover:bg-card hover:text-[var(--fy-rose)]"
-                                >
-                                  <X className="h-3.5 w-3.5" />
-                                </button>
-                              </div>
-                            </div>
-                          );
-                        }
-
-                        return (
+                    {isExpanded && (
+                      <div className="space-y-2.5 border-t border-border/70 px-4 py-3">
+                        <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                          <span>
+                            {roomTenants.length} of {room.totalBeds} beds filled
+                          </span>
                           <button
-                            key={`vacant-${idx}`}
                             type="button"
-                            onClick={() => openAssignToRoom(room.id)}
-                            className="flex w-full cursor-pointer items-center justify-between rounded-xl border border-dashed border-emerald-500/40 bg-emerald-500/5 px-3 py-2 text-xs transition-colors hover:bg-emerald-500/10"
+                            onClick={() => openEditRoom(room)}
+                            aria-label={`Edit Room ${room.number}`}
+                            className="inline-flex cursor-pointer items-center gap-1 rounded-full px-2 py-0.5 font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                           >
-                            <span className="inline-flex items-center gap-2 font-medium text-[var(--fy-text)]">
-                              <BedDouble className="h-3.5 w-3.5 text-[var(--fy-mark)]" />
-                              Available Bed
-                            </span>
-                            <span className="text-[11px] font-semibold text-[var(--fy-text)]">
-                              + Assign
-                            </span>
+                            <Pencil className="h-3 w-3" />
+                            Edit Room
                           </button>
-                        );
-                      })}
-                    </CardContent>
+                        </div>
+
+                        {Array.from({ length: room.totalBeds }).map((_, idx) => {
+                          const tenant = roomTenants[idx];
+                          if (tenant) {
+                            return (
+                              <div
+                                key={tenant.id}
+                                className="flex items-center justify-between rounded-xl border border-border bg-muted/40 px-3 py-2 text-xs"
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => openEditTenant(tenant)}
+                                  className="flex cursor-pointer items-center gap-2 text-left"
+                                >
+                                  <BedDouble className="h-3.5 w-3.5 text-muted-foreground" />
+                                  <div>
+                                    <p className="font-medium text-foreground hover:underline">
+                                      {tenant.name}
+                                    </p>
+                                    <p className="font-mono text-[11px] text-muted-foreground">
+                                      {tenant.phone}
+                                    </p>
+                                    {tenant.noticeStatus === "active" &&
+                                      tenant.vacatingDate && (
+                                        <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
+                                          <CalendarClock className="h-2.5 w-2.5" />
+                                          Vacating {tenant.vacatingDate}
+                                        </span>
+                                      )}
+                                  </div>
+                                </button>
+
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      printTenantRegistrationPdf(
+                                        tenant,
+                                        pgName,
+                                        rentDueDay
+                                      )
+                                    }
+                                    title="Download Registration PDF"
+                                    className="grid h-6 w-6 cursor-pointer place-items-center rounded-full text-muted-foreground hover:bg-card hover:text-[var(--fy-text)]"
+                                  >
+                                    <FileDown className="h-3.5 w-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => onRemoveTenant(tenant.id)}
+                                    aria-label={`Vacate ${tenant.name}`}
+                                    className="grid h-6 w-6 cursor-pointer place-items-center rounded-full text-muted-foreground/70 hover:bg-card hover:text-[var(--fy-rose)]"
+                                  >
+                                    <X className="h-3.5 w-3.5" />
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          }
+
+                          return (
+                            <button
+                              key={`vacant-${idx}`}
+                              type="button"
+                              onClick={() => openAssignToRoom(room.id)}
+                              className="flex w-full cursor-pointer items-center justify-between rounded-xl border border-dashed border-emerald-500/40 bg-emerald-500/5 px-3 py-2 text-xs transition-colors hover:bg-emerald-500/10"
+                            >
+                              <span className="inline-flex items-center gap-2 font-medium text-[var(--fy-text)]">
+                                <BedDouble className="h-3.5 w-3.5 text-[var(--fy-mark)]" />
+                                Available Bed
+                              </span>
+                              <span className="text-[11px] font-semibold text-[var(--fy-text)]">
+                                + Assign
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                   </Card>
                 );
               })}
             </div>
           )}
         </>
-      )}
 
       {/* Add / Edit Room Modal */}
       <AnimatePresence>

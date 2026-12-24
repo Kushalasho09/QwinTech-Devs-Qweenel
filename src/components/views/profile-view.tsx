@@ -3,9 +3,13 @@
 import * as React from "react";
 import {
   Building2,
+  Check,
   CheckCircle2,
+  ChevronDown,
   Clock,
+  Copy,
   IndianRupee,
+  Link2,
   Lock,
   MessageSquare,
   Phone,
@@ -126,6 +130,33 @@ export function ProfileView({
   );
   const [simulatePayload, setSimulatePayload] =
     React.useState<WaSimulatePayload | null>(null);
+  const [copiedKey, setCopiedKey] = React.useState<string | null>(null);
+  const [openSections, setOpenSections] = React.useState<
+    Record<string, boolean>
+  >(() => ({
+    links: false,
+    property: isLocked,
+    billing: isLocked,
+    automation: false,
+    templates: false,
+    signature: false,
+  }));
+
+  const toggleSection = (key: string) =>
+    setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));
+
+  const copyText = (key: string, text: string) => {
+    navigator.clipboard?.writeText(text);
+    setCopiedKey(key);
+    setTimeout(() => setCopiedKey(null), 2000);
+  };
+
+  const origin =
+    typeof window !== "undefined" ? window.location.origin : "https://qweenel.in";
+  const complaintLink = pg ? `${origin}/complaint/${pg.id}` : `${origin}/complaint`;
+  const noticeLink = `${origin}/notice`;
+  const payLink = `${origin}/pay`;
+  const groupBioText = `🏠 *${name || pg?.name || "PG"} — Official Resident Links*\n\n🔧 *Complaints / Maintenance:* ${complaintLink}\n💳 *Rent Payment & Proof:* ${payLink}\n📝 *1-Month Notice / Vacating:* ${noticeLink}`;
 
   const [saving, setSaving] = React.useState(false);
   const [savedMsg, setSavedMsg] = React.useState(false);
@@ -159,6 +190,7 @@ export function ProfileView({
       setMenuMessageTemplate(
         pg.profile.menuMessageTemplate || DEFAULT_MENU_INTRO_TEMPLATE
       );
+      setOwnerSignatureDataUrl(pg.profile.ownerSignatureDataUrl || "");
     }
   }, [pg]);
 
@@ -259,19 +291,125 @@ export function ProfileView({
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="grid gap-5 lg:grid-cols-12">
-        {/* Left: Basic PG Identity */}
-        <Card className="lg:col-span-6">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Building2 className="h-4 w-4 text-[var(--fy-mark)]" />
-              Property Details
-            </CardTitle>
-            <CardDescription>
-              Pre-filled from onboarding; edit anytime
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
+      <form onSubmit={handleSubmit} className="space-y-3">
+        {/* 1. PG Quick Links & WhatsApp Group Bio (Collapsible) */}
+        {pg && (
+          <Card className="overflow-hidden p-0">
+            <button
+              type="button"
+              onClick={() => toggleSection("links")}
+              aria-expanded={openSections.links}
+              className="flex w-full cursor-pointer items-center justify-between gap-2 px-4 py-3.5 text-left transition-colors hover:bg-muted/30"
+            >
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <Link2 className="h-4 w-4 shrink-0 text-[var(--fy-mark)]" />
+                  <span className="text-sm font-semibold text-foreground">
+                    PG Links &amp; Group Bio
+                  </span>
+                </div>
+                <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                  Complaint, Notice &amp; Rent Pay links + ready WhatsApp bio
+                </p>
+              </div>
+              <ChevronDown
+                className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200 ${
+                  openSections.links ? "rotate-180" : ""
+                }`}
+              />
+            </button>
+
+            {openSections.links && (
+              <CardContent className="space-y-3 border-t border-border/70 p-4 sm:p-5">
+                {[
+                  { id: "complaint", label: "Complaint Portal", url: complaintLink },
+                  { id: "pay", label: "Rent Pay & Proof", url: payLink },
+                  { id: "notice", label: "Notice / Vacating", url: noticeLink },
+                ].map((item) => (
+                  <div
+                    key={item.id}
+                    className="flex items-center justify-between gap-2 rounded-2xl border border-border bg-muted/40 px-3.5 py-2.5"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-foreground">
+                        {item.label}
+                      </p>
+                      <p className="truncate font-mono text-[11px] text-muted-foreground">
+                        {item.url}
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => copyText(item.id, item.url)}
+                      className="h-8 shrink-0 px-3 text-xs"
+                    >
+                      {copiedKey === item.id ? (
+                        <>
+                          <Check className="h-3.5 w-3.5 text-[var(--fy-mark)]" />
+                          Copied
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3.5 w-3.5" />
+                          Copy
+                        </>
+                      )}
+                    </Button>
+                  </div>
+                ))}
+
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => copyText("bio", groupBioText)}
+                  className="w-full justify-center"
+                >
+                  {copiedKey === "bio" ? (
+                    <>
+                      <Check className="h-3.5 w-3.5" />
+                      Group Bio Copied!
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5" />
+                      Copy All Links for WhatsApp Group Bio
+                    </>
+                  )}
+                </Button>
+              </CardContent>
+            )}
+          </Card>
+        )}
+
+        {/* 2. Property Details (Collapsible) */}
+        <Card className="overflow-hidden p-0">
+          <button
+            type="button"
+            onClick={() => toggleSection("property")}
+            aria-expanded={openSections.property}
+            className="flex w-full cursor-pointer items-center justify-between gap-2 px-4 py-3.5 text-left transition-colors hover:bg-muted/30"
+          >
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <Building2 className="h-4 w-4 shrink-0 text-[var(--fy-mark)]" />
+                <span className="text-sm font-semibold text-foreground">
+                  Property Details
+                </span>
+              </div>
+              <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                {name || "PG Name"} · {area || "Area"}
+              </p>
+            </div>
+            <ChevronDown
+              className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200 ${
+                openSections.property ? "rotate-180" : ""
+              }`}
+            />
+          </button>
+          {openSections.property && (
+          <CardContent className="space-y-4 border-t border-border/70 p-4 sm:p-5">
             <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">
               PG / Hostel Name
               <Input
@@ -333,21 +471,37 @@ export function ProfileView({
               required
             />
           </CardContent>
+          )}
         </Card>
 
-        {/* Right: Billing & Mess Automation Settings */}
-        <Card className="flex flex-col justify-between lg:col-span-6">
-          <div>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <IndianRupee className="h-4 w-4 text-[var(--fy-mark)]" />
-                UPI Billing &amp; Mess Automation
-              </CardTitle>
-              <CardDescription>
-                Required for automated UPI rent reminders &amp; daily cook counts
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
+        {/* 3. Billing & Mess Automation Settings (Collapsible) */}
+        <Card className="overflow-hidden p-0">
+          <button
+            type="button"
+            onClick={() => toggleSection("billing")}
+            aria-expanded={openSections.billing}
+            className="flex w-full cursor-pointer items-center justify-between gap-2 px-4 py-3.5 text-left transition-colors hover:bg-muted/30"
+          >
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <IndianRupee className="h-4 w-4 shrink-0 text-[var(--fy-mark)]" />
+                <span className="text-sm font-semibold text-foreground">
+                  UPI Billing &amp; Mess Automation
+                </span>
+              </div>
+              <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                {upiId || "UPI ID not set"} · ₹{elecRate || 0}/unit · Cutoff {dinnerCutoff}
+              </p>
+            </div>
+            <ChevronDown
+              className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200 ${
+                openSections.billing ? "rotate-180" : ""
+              }`}
+            />
+          </button>
+          {openSections.billing && (
+          <div className="border-t border-border/70">
+            <CardContent className="space-y-4 p-4 sm:p-5">
               <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">
                 Owner UPI ID (for Tenant Rent Links)
                 <Input
@@ -519,38 +673,37 @@ export function ProfileView({
               )}
             </CardContent>
           </div>
-
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
-            <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-              <ShieldCheck className="h-4 w-4 text-[var(--fy-mark)]" />
-              {savedMsg
-                ? "Profile saved & all tabs unlocked!"
-                : "Instant unlock after saving"}
-            </span>
-            <Button type="submit" disabled={saving}>
-              {saving
-                ? "Saving..."
-                : isLocked
-                  ? "Save & Unlock Dashboard"
-                  : "Update PG Profile"}
-            </Button>
-          </div>
+          )}
         </Card>
 
-        {/* Automation & Service On/Off Controls */}
-        <Card className="min-w-0 lg:col-span-12">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <Zap className="h-4 w-4 shrink-0 text-[var(--fy-mark)]" />
-              Automation &amp; Service Controls
-            </CardTitle>
-            <CardDescription>
-              Turn individual WhatsApp &amp; billing automations on or off for
-              your PG anytime, then click Update PG Profile above to save.
-            </CardDescription>
-          </CardHeader>
+        {/* 4. Automation & Service On/Off Controls (Collapsible) */}
+        <Card className="min-w-0 overflow-hidden p-0">
+          <button
+            type="button"
+            onClick={() => toggleSection("automation")}
+            aria-expanded={openSections.automation}
+            className="flex w-full cursor-pointer items-center justify-between gap-2 px-4 py-3.5 text-left transition-colors hover:bg-muted/30"
+          >
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <Zap className="h-4 w-4 shrink-0 text-[var(--fy-mark)]" />
+                <span className="text-sm font-semibold text-foreground">
+                  Automation &amp; Service Controls
+                </span>
+              </div>
+              <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                Turn WhatsApp &amp; billing automations on or off
+              </p>
+            </div>
+            <ChevronDown
+              className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200 ${
+                openSections.automation ? "rotate-180" : ""
+              }`}
+            />
+          </button>
 
-          <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {openSections.automation && (
+          <CardContent className="grid gap-3 border-t border-border/70 p-4 sm:grid-cols-2 sm:p-5 lg:grid-cols-3">
             {[
               {
                 label: "Daily WhatsApp Meal Polls",
@@ -612,20 +765,42 @@ export function ProfileView({
               </div>
             ))}
           </CardContent>
+          )}
         </Card>
 
-        {/* WhatsApp Message Customization & Live Demo Simulator */}
-        <Card className="min-w-0 lg:col-span-12">
-          <CardHeader>
+        {/* 5. WhatsApp Message Customization (Collapsible) */}
+        <Card className="min-w-0 overflow-hidden p-0">
+          <button
+            type="button"
+            onClick={() => toggleSection("templates")}
+            aria-expanded={openSections.templates}
+            className="flex w-full cursor-pointer items-center justify-between gap-2 px-4 py-3.5 text-left transition-colors hover:bg-muted/30"
+          >
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <MessageSquare className="h-4 w-4 shrink-0 text-[var(--fy-mark)]" />
+                <span className="text-sm font-semibold text-foreground">
+                  WhatsApp Message Templates
+                </span>
+              </div>
+              <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                Customize rent bill &amp; menu poll messages
+              </p>
+            </div>
+            <ChevronDown
+              className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200 ${
+                openSections.templates ? "rotate-180" : ""
+              }`}
+            />
+          </button>
+
+          {openSections.templates && (
+          <div className="border-t border-border/70 p-4 sm:p-5">
+          <CardHeader className="px-0 pt-0">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="min-w-0">
-                <CardTitle className="flex items-start gap-2 text-base leading-snug">
-                  <MessageSquare className="mt-0.5 h-4 w-4 shrink-0 text-[var(--fy-mark)]" />
-                  <span>WhatsApp Templates &amp; Live Simulate</span>
-                </CardTitle>
-                <CardDescription className="mt-1">
-                  Customize rent/electricity &amp; menu messages and simulate
-                  them live to your WhatsApp group or test number.
+                <CardDescription>
+                  Customize rent/electricity &amp; menu messages.
                 </CardDescription>
               </div>
               <div className="grid w-full grid-cols-1 gap-2 sm:flex sm:w-auto sm:shrink-0 sm:flex-wrap">
@@ -764,37 +939,67 @@ export function ProfileView({
               </p>
             </div>
           </CardContent>
+          </div>
+          )}
         </Card>
 
-        <Card className="lg:col-span-12">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <ShieldCheck className="h-4 w-4 text-[var(--fy-mark)]" />
-              PG Owner Digital Signature
-            </CardTitle>
-            <CardDescription>
-              Used automatically on Tenant Police Verification (Bhaduat Nondhni)
-              forms and official receipts.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3">
+        {/* 6. PG Owner Digital Signature (Collapsible) */}
+        <Card className="overflow-hidden p-0">
+          <button
+            type="button"
+            onClick={() => toggleSection("signature")}
+            aria-expanded={openSections.signature}
+            className="flex w-full cursor-pointer items-center justify-between gap-2 px-4 py-3.5 text-left transition-colors hover:bg-muted/30"
+          >
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="h-4 w-4 shrink-0 text-[var(--fy-mark)]" />
+                <span className="text-sm font-semibold text-foreground">
+                  Owner Digital Signature
+                </span>
+              </div>
+              <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                {ownerSignatureDataUrl
+                  ? "Signature saved for Police & Rent PDFs"
+                  : "Used on Police Verification & receipts"}
+              </p>
+            </div>
+            <ChevronDown
+              className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200 ${
+                openSections.signature ? "rotate-180" : ""
+              }`}
+            />
+          </button>
+
+          {openSections.signature && (
+          <CardContent className="space-y-3 border-t border-border/70 p-4 sm:p-5">
             <SignaturePad
               label="Owner Digital Signature"
               value={ownerSignatureDataUrl}
               onChange={setOwnerSignatureDataUrl}
             />
-            <div className="flex flex-wrap items-center gap-3 pt-1">
-              <Button type="submit" disabled={saving}>
-                {saving ? "Saving..." : "Save Signature & Profile"}
-              </Button>
-              {savedMsg && (
-                <span className="text-xs font-semibold text-[var(--fy-text)]">
-                  ✓ Saved!
-                </span>
-              )}
-            </div>
           </CardContent>
+          )}
         </Card>
+
+        {/* Unified Save Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[20px] border border-border/70 bg-card px-4 py-3.5 shadow-[var(--fy-shadow)]">
+          <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+            <ShieldCheck className="h-4 w-4 text-[var(--fy-mark)]" />
+            {savedMsg
+              ? "Profile saved & all tabs unlocked!"
+              : isLocked
+                ? "Save to unlock all tabs"
+                : "Changes apply after saving"}
+          </span>
+          <Button type="submit" disabled={saving} className="w-full sm:w-auto">
+            {saving
+              ? "Saving..."
+              : isLocked
+                ? "Save & Unlock Dashboard"
+                : "Update PG Profile"}
+          </Button>
+        </div>
       </form>
 
       <WaSimulateModal

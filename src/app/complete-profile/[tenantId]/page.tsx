@@ -34,7 +34,8 @@ function CompleteProfileContent() {
   const tenantId = params?.tenantId || "";
 
   const [loading, setLoading] = React.useState(true);
-  const [error, setError] = React.useState<string | null>(null);
+  const [loadError, setLoadError] = React.useState<string | null>(null);
+  const [submitError, setSubmitError] = React.useState<string | null>(null);
   const [pgName, setPgName] = React.useState("");
   const [roomLabel, setRoomLabel] = React.useState("");
   const [missingFields, setMissingFields] = React.useState<MissingFieldItem[]>(
@@ -100,7 +101,7 @@ function CompleteProfileContent() {
         const data = await res.json();
         if (!active) return;
         if (!res.ok) {
-          setError(data.error || "Profile link is invalid or expired.");
+          setLoadError(data.error || "Profile link is invalid or expired.");
         } else {
           setPgName(data.pgName || "Qweenel PG");
           const t = data.tenant;
@@ -135,7 +136,7 @@ function CompleteProfileContent() {
           );
         }
       } catch {
-        if (active) setError("Could not load your profile details.");
+        if (active) setLoadError("Could not load your profile details.");
       } finally {
         if (active) setLoading(false);
       }
@@ -167,6 +168,7 @@ function CompleteProfileContent() {
     }
 
     setFormErrors({});
+    setSubmitError(null);
     setSubmitting(true);
     try {
       const res = await fetch(
@@ -199,7 +201,7 @@ function CompleteProfileContent() {
       );
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error || "Failed to save profile.");
+        setSubmitError(data.error || "Failed to save profile.");
         return;
       }
       setMissingFields(
@@ -207,7 +209,7 @@ function CompleteProfileContent() {
       );
       setSaved(true);
     } catch {
-      setError("Network error while saving profile.");
+      setSubmitError("Network error while saving profile.");
     } finally {
       setSubmitting(false);
     }
@@ -224,13 +226,13 @@ function CompleteProfileContent() {
     );
   }
 
-  if (error) {
+  if (loadError) {
     return (
       <div className="flex min-h-dvh flex-col items-center justify-center bg-background p-6">
         <Card className="w-full max-w-md text-center">
           <AlertCircle className="mx-auto h-9 w-9 text-[var(--fy-rose)]" />
           <h1 className="mt-3 text-lg font-semibold">Profile Unavailable</h1>
-          <p className="mt-1 text-sm text-muted-foreground">{error}</p>
+          <p className="mt-1 text-sm text-muted-foreground">{loadError}</p>
         </Card>
       </div>
     );
@@ -284,6 +286,13 @@ function CompleteProfileContent() {
               </Badge>
             )}
           </div>
+
+          {submitError && (
+            <div className="mt-4 flex items-center gap-2 rounded-2xl bg-[var(--fy-rose-bg)] px-4 py-3 text-xs font-medium text-[var(--fy-rose)]">
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              {submitError}
+            </div>
+          )}
 
           {missingFields.length > 0 && (
             <div className="mt-4 rounded-2xl bg-[var(--fy-amber-bg)] px-4 py-3 text-xs text-[var(--fy-amber)]">

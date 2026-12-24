@@ -92,16 +92,18 @@ export function renderMenuIntro(
     .replace(/\{\{dinner\}\}/g, vars.dinner || "Not set");
 }
 
-export const DEFAULT_CHEF_TEMPLATE = `👨‍🍳 *{{pgName}} — Kitchen Headcount ({{day}})*
-⏰ Poll Closed at *{{cutoff}}*
+export const DEFAULT_CHEF_TEMPLATE = `*{{pgName}} · {{day}}*
 
-☀️ *Breakfast:* {{breakfastCount}} plates ({{breakfastMenu}})
-🍛 *Lunch:* {{lunchCount}} plates ({{lunchMenu}})
-🌙 *Dinner:* {{dinnerCount}} plates ({{dinnerMenu}})
-👥 *Extra Guest Plates:* {{guestCount}}
+*Breakfast:* {{breakfastCount}} plates
+_{{breakfastMenu}}_
 
-📊 *Total Active Residents:* {{totalTenants}}
-Please prepare meals accordingly. Thank you! 🙏`;
+*Lunch:* {{lunchCount}} plates
+_{{lunchMenu}}_
+
+*Dinner:* {{dinnerCount}} plates
+_{{dinnerMenu}}_
+
+*Extra Guests:* {{guestCount}}`;
 
 export interface ChefSummaryVars {
   pgName: string;

@@ -51,6 +51,32 @@ export default function QwintechAdminPage() {
       qrDataUrl: "",
     });
   const [searchQuery, setSearchQuery] = React.useState("");
+  const [actionError, setActionError] = React.useState<string | null>(null);
+
+  const runAdminMutation = async (
+    payload: Record<string, unknown>,
+    onSuccess: (data: Record<string, unknown>) => void
+  ) => {
+    setActionError(null);
+    try {
+      const res = await fetch("/api/store", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setActionError(
+          (data as { error?: string })?.error ||
+            `Request failed (${res.status}).`
+        );
+        return;
+      }
+      onSuccess(data);
+    } catch {
+      setActionError("Network error while saving admin change.");
+    }
+  };
 
   const loadClients = React.useCallback(async () => {
     try {
@@ -104,83 +130,58 @@ export default function QwintechAdminPage() {
   };
 
   const handleTogglePgBot = async (id: string) => {
-    const res = await fetch("/api/store", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "toggle_pg_bot", id }),
+    await runAdminMutation({ action: "toggle_pg_bot", id }, (data) => {
+      const db = data.db as { pgClients?: PgClient[] } | undefined;
+      if (db?.pgClients) setPgClients(db.pgClients);
     });
-    if (res.ok) {
-      const data = await res.json();
-      if (data.db?.pgClients) setPgClients(data.db.pgClients);
-    }
   };
 
   const handleSetPgStatus = async (id: string, status: SubStatus) => {
-    const res = await fetch("/api/store", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "set_pg_status", id, status }),
-    });
-    if (res.ok) {
-      const data = await res.json();
-      if (data.db?.pgClients) setPgClients(data.db.pgClients);
-    }
+    await runAdminMutation(
+      { action: "set_pg_status", id, status },
+      (data) => {
+        const db = data.db as { pgClients?: PgClient[] } | undefined;
+        if (db?.pgClients) setPgClients(db.pgClients);
+      }
+    );
   };
 
   const handleDeletePg = async (id: string) => {
-    const res = await fetch("/api/store", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "delete_pg", id }),
-    });
-    if (res.ok) {
-      const data = await res.json();
-      if (data.db?.pgClients) setPgClients(data.db.pgClients);
-      if (Array.isArray(data.db?.subscriptionRequests)) {
-        setSubscriptionRequests(data.db.subscriptionRequests);
+    await runAdminMutation({ action: "delete_pg", id }, (data) => {
+      const db = data.db as
+        | { pgClients?: PgClient[]; subscriptionRequests?: SubscriptionRequest[] }
+        | undefined;
+      if (db?.pgClients) setPgClients(db.pgClients);
+      if (Array.isArray(db?.subscriptionRequests)) {
+        setSubscriptionRequests(db.subscriptionRequests);
       }
-    }
+    });
   };
 
   const handleSavePlans = async (nextPlans: SubscriptionPlan[]) => {
-    const res = await fetch("/api/store", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "update_plans", plans: nextPlans }),
-    });
-    if (res.ok) {
-      const data = await res.json();
-      if (data.db?.plans) setPlans(data.db.plans);
-    }
+    await runAdminMutation(
+      { action: "update_plans", plans: nextPlans },
+      (data) => {
+        const db = data.db as { plans?: SubscriptionPlan[] } | undefined;
+        if (db?.plans) setPlans(db.plans);
+      }
+    );
   };
 
   const handleResetPlans = async () => {
-    const res = await fetch("/api/store", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "update_plans", reset: true }),
+    await runAdminMutation({ action: "update_plans", reset: true }, (data) => {
+      const db = data.db as { plans?: SubscriptionPlan[] } | undefined;
+      if (db?.plans) setPlans(db.plans);
     });
-    if (res.ok) {
-      const data = await res.json();
-      if (data.db?.plans) setPlans(data.db.plans);
-    }
   };
 
   const handleAddPgClient = async (
     client: Omit<PgClient, "id" | "joinedAt">
   ) => {
-    const res = await fetch("/api/store", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "onboard_pg",
-        client,
-      }),
+    await runAdminMutation({ action: "onboard_pg", client }, (data) => {
+      const db = data.db as { pgClients?: PgClient[] } | undefined;
+      if (db?.pgClients) setPgClients(db.pgClients);
     });
-    if (res.ok) {
-      const data = await res.json();
-      if (data.db?.pgClients) setPgClients(data.db.pgClients);
-    }
   };
 
   const handleReviewRequest = async (
@@ -342,6 +343,18 @@ export default function QwintechAdminPage() {
         </header>
 
         <main className="rounded-[22px] bg-muted px-3.5 py-5 sm:rounded-[26px] sm:px-6 sm:py-6">
+          {actionError && (
+            <div className="mb-4 flex items-center justify-between gap-3 rounded-2xl bg-[var(--fy-rose-bg)] px-4 py-3 text-xs font-medium text-[var(--fy-rose)]">
+              <span>{actionError}</span>
+              <button
+                type="button"
+                onClick={() => setActionError(null)}
+                className="cursor-pointer font-semibold underline"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
           {tab === "pgs" && (
             <AdminView
               clients={pgClients}
@@ -358,37 +371,28 @@ export default function QwintechAdminPage() {
               clients={pgClients}
               paymentSettings={adminPaymentSettings}
               onSavePaymentSettings={async (settings) => {
-                const res = await fetch("/api/store", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({
-                    action: "update_admin_payment",
-                    ...settings,
-                  }),
-                });
-                if (res.ok) {
-                  const data = await res.json();
-                  if (data.db?.adminPaymentSettings) {
-                    setAdminPaymentSettings(data.db.adminPaymentSettings);
+                await runAdminMutation(
+                  { action: "update_admin_payment", ...settings },
+                  (data) => {
+                    const db = data.db as
+                      | { adminPaymentSettings?: AdminPaymentSettings }
+                      | undefined;
+                    if (db?.adminPaymentSettings) {
+                      setAdminPaymentSettings(db.adminPaymentSettings);
+                    }
                   }
-                }
+                );
               }}
               onReview={handleReviewRequest}
               onSendReminders={handleSendReminders}
               onSimulateExpiry={async (pgId, mode) => {
-                const res = await fetch("/api/store", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({
-                    action: "simulate_pg_expiry",
-                    pgId,
-                    mode,
-                  }),
-                });
-                if (res.ok) {
-                  const data = await res.json();
-                  if (data.db?.pgClients) setPgClients(data.db.pgClients);
-                }
+                await runAdminMutation(
+                  { action: "simulate_pg_expiry", pgId, mode },
+                  (data) => {
+                    const db = data.db as { pgClients?: PgClient[] } | undefined;
+                    if (db?.pgClients) setPgClients(db.pgClients);
+                  }
+                );
               }}
             />
           )}

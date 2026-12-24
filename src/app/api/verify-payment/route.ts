@@ -1,13 +1,36 @@
 import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { readDb, writeDb } from "@/lib/db";
+import Razorpay from "razorpay";
+import { DEFAULT_PLANS, readDb, writeDb } from "@/lib/db";
+import {
+  verifyAdminSessionToken,
+  verifyOwnerSessionToken,
+} from "@/lib/session";
+
+function normalize10(phone: string): string {
+  const digits = phone.replace(/\D/g, "");
+  return digits.length >= 10 ? digits.slice(-10) : digits;
+}
 
 export async function POST(req: NextRequest) {
   const keySecret = process.env.RAZORPAY_KEY_SECRET;
   const keyId = process.env.RAZORPAY_KEY_ID || "";
-  if (!keySecret) {
+  if (!keySecret || !keyId) {
     return NextResponse.json(
-      { error: "Razorpay secret is not configured." },
+      { error: "Razorpay credentials are not configured." },
+      { status: 401 }
+    );
+  }
+
+  const isAdmin = verifyAdminSessionToken(
+    req.cookies.get("qwinbot_admin_session")?.value
+  );
+  const ownerPhone10 = verifyOwnerSessionToken(
+    req.cookies.get("qwinbot_owner_session")?.value
+  );
+  if (!isAdmin && !ownerPhone10) {
+    return NextResponse.json(
+      { verified: false, error: "Authentication required." },
       { status: 401 }
     );
   }
@@ -16,14 +39,8 @@ export async function POST(req: NextRequest) {
     razorpay_order_id?: unknown;
     razorpay_payment_id?: unknown;
     razorpay_signature?: unknown;
-    amount?: unknown;
-    currency?: unknown;
     pgId?: unknown;
-    pgName?: unknown;
-    ownerName?: unknown;
-    ownerPhone?: unknown;
     planId?: unknown;
-    planName?: unknown;
   };
   try {
     body = await req.json();
@@ -73,17 +90,93 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const mode: "test" | "live" = keyId.startsWith("rzp_live_") ? "live" : "test";
-  const amount =
-    typeof body.amount === "number" && Number.isFinite(body.amount)
-      ? body.amount
-      : 0;
-  const currency =
-    typeof body.currency === "string" && body.currency.trim()
-      ? body.currency.trim().toUpperCase()
-      : "INR";
+  const razorpay = new Razorpay({ key_id: keyId, key_secret: keySecret });
+  let order: {
+    amount?: number | string;
+    notes?: Record<string, string>;
+  };
+  let payment: {
+    order_id?: string;
+    status?: string;
+    currency?: string;
+    amount?: number | string;
+  };
+  try {
+    const [fetchedOrder, fetchedPayment] = await Promise.all([
+      razorpay.orders.fetch(orderId) as unknown as Promise<typeof order>,
+      razorpay.payments.fetch(paymentId) as unknown as Promise<typeof payment>,
+    ]);
+    order = fetchedOrder;
+    payment = fetchedPayment;
+  } catch {
+    return NextResponse.json(
+      { verified: false, error: "Unable to verify payment with Razorpay." },
+      { status: 502 }
+    );
+  }
+
+  if (
+    payment.order_id !== orderId ||
+    payment.status !== "captured" ||
+    String(payment.currency || "").toUpperCase() !== "INR"
+  ) {
+    return NextResponse.json(
+      {
+        verified: false,
+        error: "Payment is not captured in INR for this order.",
+      },
+      { status: 400 }
+    );
+  }
+
+  const notes = (order.notes || {}) as Record<string, string>;
+  const pgId =
+    notes.pgId || (typeof body.pgId === "string" ? body.pgId.trim() : "");
+  const planId =
+    notes.planId || (typeof body.planId === "string" ? body.planId.trim() : "");
 
   const db = readDb();
+  const pg = db.pgClients.find((c) => c.id === pgId);
+  if (!pg) {
+    return NextResponse.json(
+      { verified: false, error: "PG account not found for this order." },
+      { status: 404 }
+    );
+  }
+  if (!isAdmin && normalize10(pg.ownerPhone) !== ownerPhone10) {
+    return NextResponse.json(
+      { verified: false, error: "Forbidden for this PG." },
+      { status: 403 }
+    );
+  }
+
+  const plans = db.plans.length ? db.plans : DEFAULT_PLANS;
+  const plan = plans.find((p) => p.id === planId);
+  if (!plan) {
+    return NextResponse.json(
+      { verified: false, error: "Subscription plan not found." },
+      { status: 404 }
+    );
+  }
+
+  const pgCount =
+    plan.id === "multi-pg" ? Math.max(2, Number(notes.pgCount) || 2) : 1;
+  const expectedPaise = Math.round(plan.priceMonthly * pgCount * 100);
+  if (
+    Number(payment.amount) !== expectedPaise ||
+    Number(order.amount) !== expectedPaise
+  ) {
+    return NextResponse.json(
+      {
+        verified: false,
+        error: "Paid amount does not match the subscription plan price.",
+      },
+      { status: 400 }
+    );
+  }
+
+  const mode: "test" | "live" = keyId.startsWith("rzp_live_") ? "live" : "test";
+  const amount = Math.round(expectedPaise / 100);
   const existing = Array.isArray(db.razorpayPayments)
     ? db.razorpayPayments
     : [];
@@ -96,18 +189,15 @@ export async function POST(req: NextRequest) {
           orderId,
           paymentId,
           amount,
-          currency,
+          currency: "INR",
           mode,
           status: "paid",
-          pgId: typeof body.pgId === "string" ? body.pgId : undefined,
-          pgName: typeof body.pgName === "string" ? body.pgName : undefined,
-          ownerName:
-            typeof body.ownerName === "string" ? body.ownerName : undefined,
-          ownerPhone:
-            typeof body.ownerPhone === "string" ? body.ownerPhone : undefined,
-          planId: typeof body.planId === "string" ? body.planId : undefined,
-          planName:
-            typeof body.planName === "string" ? body.planName : undefined,
+          pgId: pg.id,
+          pgName: pg.name,
+          ownerName: pg.ownerName,
+          ownerPhone: pg.ownerPhone,
+          planId: plan.id,
+          planName: plan.name,
           createdAt: new Date().toISOString(),
         },
         ...existing,

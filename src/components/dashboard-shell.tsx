@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "motion/react";
 import {
   BedDouble,
-  Bell,
   Bot,
   CalendarDays,
   ChefHat,
@@ -13,12 +12,16 @@ import {
   CreditCard,
   Ellipsis,
   Flag,
+  Headphones,
   IndianRupee,
   LayoutDashboard,
   Lock,
   LogOut,
+  Mail,
+  MessageCircle,
   MessageSquareWarning,
   Moon,
+  Phone,
   Search,
   Sun,
   UserRound,
@@ -82,7 +85,8 @@ type OwnerTabId =
   | "complaints"
   | "bot"
   | "subscription"
-  | "profile";
+  | "profile"
+  | "contact";
 
 const EMPTY_MENU: DayMenu[] = [
   { day: "Monday", breakfast: "", lunch: "", dinner: "" },
@@ -265,12 +269,22 @@ export function DashboardShell() {
     []
   );
 
+  const lastMutatedAtRef = React.useRef(0);
+  const debounceTimersRef = React.useRef<
+    Record<string, ReturnType<typeof setTimeout>>
+  >({});
+
   React.useEffect(() => {
     const syncStore = () => {
       if (typeof document !== "undefined" && document.hidden) return;
+      if (Date.now() - lastMutatedAtRef.current < 2500) return;
+      const startedAt = Date.now();
       fetch("/api/store", { cache: "no-store" })
         .then((res) => res.json())
-        .then((db) => applyDb(db))
+        .then((db) => {
+          if (lastMutatedAtRef.current > startedAt) return;
+          applyDb(db);
+        })
         .catch(() => {});
     };
 
@@ -287,6 +301,7 @@ export function DashboardShell() {
     action: string,
     payload: Record<string, unknown> = {}
   ) => {
+    lastMutatedAtRef.current = Date.now();
     try {
       const res = await fetch("/api/store", {
         method: "POST",
@@ -298,6 +313,20 @@ export function DashboardShell() {
     } catch {
       // ignore transient errors
     }
+  };
+
+  const debouncedMutateStore = (
+    key: string,
+    action: string,
+    payload: Record<string, unknown>
+  ) => {
+    lastMutatedAtRef.current = Date.now();
+    if (debounceTimersRef.current[key]) {
+      clearTimeout(debounceTimersRef.current[key]);
+    }
+    debounceTimersRef.current[key] = setTimeout(() => {
+      mutateStore(action, payload);
+    }, 500);
   };
 
   React.useEffect(() => {
@@ -334,7 +363,12 @@ export function DashboardShell() {
     setWeeklyMenu((prev) =>
       prev.map((m) => (m.day === day ? { ...m, [mealKey]: value } : m))
     );
-    mutateStore("update_menu", { pgId: matchedPg?.id, day, meal, value });
+    debouncedMutateStore(`menu_${day}_${meal}`, "update_menu", {
+      pgId: matchedPg?.id,
+      day,
+      meal,
+      value,
+    });
   };
 
   const handleAddQuickDish = (meal: MealType, dish: string) => {
@@ -427,7 +461,11 @@ export function DashboardShell() {
         r.id === roomId ? { ...r, prevMeter, currMeter } : r
       )
     );
-    mutateStore("update_meter", { roomId, prevMeter, currMeter });
+    debouncedMutateStore(`meter_${roomId}`, "update_meter", {
+      roomId,
+      prevMeter,
+      currMeter,
+    });
   };
 
   const sendLiveWhatsAppBill = (tenantId: string) => {
@@ -516,7 +554,17 @@ export function DashboardShell() {
     );
     const elecAmount = Math.round((units * elecRate) / occupants);
     const guestAmount = tenant.guestPlates * guestRate;
-    const totalAmount = tenant.monthlyRent + elecAmount + guestAmount;
+    const dueDay = matchedPg?.profile?.rentDueDay ?? 8;
+    const graceDays = matchedPg?.profile?.lateFeeGraceDays ?? 0;
+    const thresholdDay = dueDay + graceDays;
+    const todayDate = new Date().getDate();
+    const lateFeeEnabled = matchedPg?.profile?.lateFeeEnabled !== false;
+    const lateFeePerDay = matchedPg?.profile?.lateFeePerDay ?? 100;
+    const lateFee =
+      lateFeeEnabled && todayDate > thresholdDay
+        ? (todayDate - thresholdDay) * lateFeePerDay
+        : 0;
+    const totalAmount = tenant.monthlyRent + elecAmount + guestAmount + lateFee;
     const now = new Date();
     const monthLabel = now.toLocaleDateString("en-IN", {
       month: "short",
@@ -567,7 +615,12 @@ export function DashboardShell() {
   };
 
   const handleSendAllBills = () => {
-    mutateStore("send_all_bills");
+    mutateStore("send_all_bills", { pgId: matchedPg?.id });
+    for (const t of pgTenants) {
+      if (t.billStatus !== "paid") {
+        sendLiveWhatsAppBill(t.id);
+      }
+    }
   };
 
   const handleAddChef = (chef: {
@@ -606,7 +659,20 @@ export function DashboardShell() {
     });
     if (res.ok) {
       const data = await res.json();
-      if (data.db) applyDb(data.db);
+      setPaymentProofs((prev) => prev.filter((p) => p.id !== proofId));
+      if (decision === "approve") {
+        const tenantId = data.tenantId || targetProof?.tenantId;
+        if (tenantId) {
+          setTenants((prev) =>
+            prev.map((t) =>
+              t.id === tenantId ? { ...t, billStatus: "paid" } : t
+            )
+          );
+        }
+        if (data.paymentRecord) {
+          setPaymentHistory((prev) => [data.paymentRecord, ...prev]);
+        }
+      }
       if (decision === "approve" && targetProof) {
         sendLiveReceipt(targetProof.tenantId);
       }
@@ -679,6 +745,10 @@ export function DashboardShell() {
     () => staff.filter((s) => belongsToActivePg(s.pgId)),
     [staff, belongsToActivePg]
   );
+  const pgComplaints = React.useMemo(
+    () => complaints.filter((c) => belongsToActivePg(c.pgId)),
+    [complaints, belongsToActivePg]
+  );
   const pgPaymentHistory = React.useMemo(
     () => paymentHistory.filter((p) => belongsToActivePg(p.pgId)),
     [paymentHistory, belongsToActivePg]
@@ -704,10 +774,22 @@ export function DashboardShell() {
       )
     : pgTenants;
 
+  const [todayDayName, setTodayDayName] = React.useState("");
+  React.useEffect(() => {
+    setTodayDayName(
+      new Date().toLocaleDateString("en-US", { weekday: "long" })
+    );
+  }, []);
+  const todayMenuDay =
+    (todayDayName
+      ? activeWeeklyMenu.find(
+          (d) => d.day.toLowerCase() === todayDayName.toLowerCase()
+        )
+      : undefined) || activeWeeklyMenu[0];
   const todayMenu = {
-    breakfast: activeWeeklyMenu[0]?.breakfast || "",
-    lunch: activeWeeklyMenu[0]?.lunch || "",
-    dinner: activeWeeklyMenu[0]?.dinner || "",
+    breakfast: todayMenuDay?.breakfast || "",
+    lunch: todayMenuDay?.lunch || "",
+    dinner: todayMenuDay?.dinner || "",
   };
 
   const pendingRentCount = pgTenants.filter((t) => t.billStatus !== "paid").length;
@@ -737,10 +819,10 @@ export function DashboardShell() {
     const day = now.getDate();
     if (day < dueDay || day >= dueDay + 3) return;
 
-    const unpaid = tenants.filter((t) => t.billStatus !== "paid");
+    const unpaid = pgTenants.filter((t) => t.billStatus !== "paid");
     if (unpaid.length === 0) return;
 
-    const todayKey = `qwinbot_rent_rem_${now.toISOString().slice(0, 10)}`;
+    const todayKey = `qwinbot_rent_rem_${matchedPg.id}_${now.toISOString().slice(0, 10)}`;
     try {
       if (localStorage.getItem(todayKey)) return;
       localStorage.setItem(todayKey, "1");
@@ -751,12 +833,12 @@ export function DashboardShell() {
     unpaid.forEach((t) => {
       sendLiveWhatsAppBill(t.id);
     });
-  }, [matchedPg, tenants]);
+  }, [matchedPg, pgTenants]);
 
   // Auto-send daily kitchen headcount to all active chefs when poll cutoff is reached
   React.useEffect(() => {
-    if (!chefAutoSend || chefs.length === 0) return;
-    const activeChefs = chefs.filter((c) => c.active);
+    if (!matchedPg || !chefAutoSend || pgChefs.length === 0) return;
+    const activeChefs = pgChefs.filter((c) => c.active);
     if (activeChefs.length === 0) return;
 
     const checkAndSend = () => {
@@ -765,7 +847,7 @@ export function DashboardShell() {
       const mm = String(now.getMinutes()).padStart(2, "0");
       if (`${hh}:${mm}` !== chefCutoffTime) return;
 
-      const todayKey = `qwinbot_chef_sent_${now.toISOString().slice(0, 10)}`;
+      const todayKey = `qwinbot_chef_sent_${matchedPg.id}_${now.toISOString().slice(0, 10)}`;
       try {
         if (localStorage.getItem(todayKey)) return;
         localStorage.setItem(todayKey, "1");
@@ -777,11 +859,11 @@ export function DashboardShell() {
         pgName: activePgName,
         day: now.toLocaleDateString("en-IN", { weekday: "long" }),
         cutoff: chefCutoffTime,
-        breakfastCount: tenants.filter((t) => t.breakfast === "eating").length,
-        lunchCount: tenants.filter((t) => t.lunch === "eating").length,
-        dinnerCount: tenants.filter((t) => t.dinner === "eating").length,
-        guestCount: tenants.reduce((acc, t) => acc + (t.guestPlates || 0), 0),
-        totalTenants: tenants.length,
+        breakfastCount: pgTenants.filter((t) => t.breakfast === "eating").length,
+        lunchCount: pgTenants.filter((t) => t.lunch === "eating").length,
+        dinnerCount: pgTenants.filter((t) => t.dinner === "eating").length,
+        guestCount: pgTenants.reduce((acc, t) => acc + (t.guestPlates || 0), 0),
+        totalTenants: pgTenants.length,
         breakfastMenu: todayMenu.breakfast,
         lunchMenu: todayMenu.lunch,
         dinnerMenu: todayMenu.dinner,
@@ -793,6 +875,7 @@ export function DashboardShell() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             action: "send-dm",
+            scope: matchedPg.id,
             phone: chef.phone,
             message,
           }),
@@ -804,11 +887,12 @@ export function DashboardShell() {
     const interval = setInterval(checkAndSend, 30000);
     return () => clearInterval(interval);
   }, [
+    matchedPg,
     chefAutoSend,
     chefCutoffTime,
     chefMessageTemplate,
-    chefs,
-    tenants,
+    pgChefs,
+    pgTenants,
     activePgName,
     todayMenu.breakfast,
     todayMenu.lunch,
@@ -1083,24 +1167,29 @@ export function DashboardShell() {
           <header className="flex flex-col gap-2.5 rounded-[22px] bg-muted p-3 sm:flex-row sm:items-center sm:gap-3 sm:rounded-[26px] sm:px-4 sm:py-3">
             {/* Row 1 on mobile: Logo + PG Switcher + Theme/Bell */}
             <div className="flex w-full items-center justify-between gap-2 sm:w-auto sm:justify-start lg:hidden">
-              <QwinBotLogo size="sm" />
+              <div className="shrink-0">
+                <QwinBotLogo size="sm" />
+              </div>
 
               {ownerPgs.length > 1 && (
-                <select
-                  value={matchedPg?.id || ""}
-                  onChange={(e) => setSelectedPgId(e.target.value)}
-                  aria-label="Switch PG"
-                  className="max-w-[130px] truncate rounded-full border border-border bg-card px-2.5 py-1 text-xs font-semibold text-foreground outline-none"
-                >
-                  {ownerPgs.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
+                <div className="relative min-w-0 max-w-[135px] flex-1">
+                  <select
+                    value={matchedPg?.id || ""}
+                    onChange={(e) => setSelectedPgId(e.target.value)}
+                    aria-label="Switch PG"
+                    className="h-9 w-full appearance-none truncate rounded-full border border-border bg-card pr-7 pl-3 text-xs font-semibold text-foreground outline-none"
+                  >
+                    {ownerPgs.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                </div>
               )}
 
-              {/* Mobile-only Theme + Bell */}
+              {/* Mobile-only Theme */}
               <div className="flex items-center gap-1.5 sm:hidden">
                 <button
                   type="button"
@@ -1113,15 +1202,6 @@ export function DashboardShell() {
                   ) : (
                     <Moon className="h-4 w-4" />
                   )}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setOwnerTab("bot")}
-                  aria-label="Bot notifications"
-                  className="relative grid h-9 w-9 cursor-pointer place-items-center rounded-full bg-card text-foreground"
-                >
-                  <Bell className="h-4 w-4" />
-                  <span className="absolute top-2 right-2 h-2 w-2 rounded-full bg-[var(--fy-rose)] shadow-[0_0_0_2px_var(--card)]" />
                 </button>
               </div>
             </div>
@@ -1138,7 +1218,7 @@ export function DashboardShell() {
               />
             </div>
 
-            {/* Desktop Theme + Bell + Profile */}
+            {/* Desktop Theme + Profile */}
             <div className="ml-auto hidden items-center gap-2 sm:flex sm:gap-3">
               <button
                 type="button"
@@ -1151,16 +1231,6 @@ export function DashboardShell() {
                 ) : (
                   <Moon className="h-4 w-4" />
                 )}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setOwnerTab("bot")}
-                aria-label="Bot notifications"
-                className="relative grid h-11 w-11 cursor-pointer place-items-center rounded-full bg-card text-foreground transition-transform hover:-translate-y-0.5"
-              >
-                <Bell className="h-4 w-4" />
-                <span className="absolute top-2.5 right-2.5 h-2 w-2 rounded-full bg-[var(--fy-rose)] shadow-[0_0_0_2px_var(--card)]" />
               </button>
 
               <div className="flex items-center gap-2.5 rounded-full py-0.5 pr-1">
@@ -1191,7 +1261,7 @@ export function DashboardShell() {
               >
                 {ownerTab === "overview" && (
                       <OverviewView
-                        tenants={filteredTenants}
+                        tenants={pgTenants}
                         rooms={pgRooms}
                         todayMenu={todayMenu}
                         onSimulateResponse={handleSimulateResponse}
@@ -1248,7 +1318,7 @@ export function DashboardShell() {
                     {ownerTab === "rooms" && (
                       <RoomsView
                         rooms={pgRooms}
-                        tenants={filteredTenants}
+                        tenants={pgTenants}
                         pgName={activePgName}
                         rentDueDay={matchedPg?.profile?.rentDueDay ?? 8}
                         isStarterPlan={isStarterPlan}
@@ -1282,6 +1352,7 @@ export function DashboardShell() {
                     )}
                     {ownerTab === "tenants" && (
                       <TenantsView
+                        pgId={matchedPg?.id}
                         pgName={activePgName}
                         rentDueDay={matchedPg?.profile?.rentDueDay ?? 8}
                         elecRate={matchedPg?.profile?.elecRate ?? 8}
@@ -1307,8 +1378,9 @@ export function DashboardShell() {
                     )}
                     {ownerTab === "billing" && (
                       <BillingView
+                        pgId={matchedPg?.id}
                         rooms={pgRooms}
-                        tenants={filteredTenants}
+                        tenants={pgTenants}
                         paymentHistory={pgPaymentHistory}
                         paymentProofs={pgPaymentProofs}
                         pgName={activePgName}
@@ -1345,8 +1417,8 @@ export function DashboardShell() {
                       <ComplaintsView
                         pgId={matchedPg?.id || ""}
                         pgName={activePgName}
-                        complaints={complaints}
-                        staff={staff}
+                        complaints={pgComplaints}
+                        staff={pgStaff}
                         isStarterPlan={isStarterPlan}
                         onUpdateStatus={(id, status, assignment) =>
                           mutateStore("update_complaint_status", {
@@ -1388,9 +1460,71 @@ export function DashboardShell() {
                         onSaveProfile={handleSaveProfile}
                       />
                     )}
+                    {ownerTab === "contact" && (
+                      <div className="space-y-4">
+                        <div className="rounded-[22px] border border-border/70 bg-card p-5 shadow-[var(--fy-shadow)]">
+                          <div className="flex items-center justify-between gap-3 border-b border-border/60 pb-4">
+                            <QwinBotLogo size="sm" />
+                            <span className="rounded-full bg-muted px-3 py-1 text-xs font-semibold text-foreground">
+                              Qwintech Devs
+                            </span>
+                          </div>
+
+                          <div className="mt-4 space-y-1">
+                            <p className="text-xs font-medium text-muted-foreground">
+                              Founder &amp; Support Lead
+                            </p>
+                            <p className="text-base font-semibold text-foreground">
+                              Asodia Kushal
+                            </p>
+                          </div>
+
+                          <div className="mt-5 space-y-2.5">
+                            <a
+                              href="https://wa.me/919978217711"
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="flex items-center justify-between rounded-2xl bg-[var(--fy-600)] px-4 py-3 text-sm font-semibold text-white transition-opacity hover:opacity-95"
+                            >
+                              <span className="inline-flex items-center gap-2.5">
+                                <MessageCircle className="h-4 w-4 shrink-0" />
+                                Chat on WhatsApp
+                              </span>
+                              <span className="text-xs opacity-85">Fastest</span>
+                            </a>
+
+                            <a
+                              href="tel:+919978217711"
+                              className="flex items-center justify-between rounded-2xl border border-border bg-muted/40 px-4 py-3 text-sm font-medium text-foreground transition-colors hover:bg-muted"
+                            >
+                              <span className="inline-flex items-center gap-2.5">
+                                <Phone className="h-4 w-4 shrink-0 text-[var(--fy-mark)]" />
+                                +91 9978217711
+                              </span>
+                              <span className="text-xs text-muted-foreground">Call</span>
+                            </a>
+
+                            <a
+                              href="mailto:kushalasho39@gmail.com"
+                              className="flex items-center justify-between rounded-2xl border border-border bg-muted/40 px-4 py-3 text-sm font-medium text-foreground transition-colors hover:bg-muted"
+                            >
+                              <span className="inline-flex items-center gap-2.5 truncate">
+                                <Mail className="h-4 w-4 shrink-0 text-[var(--fy-mark)]" />
+                                <span className="truncate">kushalasho39@gmail.com</span>
+                              </span>
+                              <span className="ml-2 shrink-0 text-xs text-muted-foreground">
+                                Email
+                              </span>
+                            </a>
+                          </div>
+                        </div>
+                      </div>
+                    )}
               </motion.div>
             </AnimatePresence>
-            <QwintechFooter />
+            <div className="hidden sm:block">
+              <QwintechFooter />
+            </div>
           </main>
         </div>
       </div>
@@ -1468,6 +1602,12 @@ export function DashboardShell() {
                     icon: UserRound,
                     disabled: false,
                   },
+                  {
+                    id: "contact" as OwnerTabId,
+                    label: "Contact Us",
+                    icon: Headphones,
+                    disabled: false,
+                  },
                 ].map((item) => {
                   const Icon = item.icon;
                   const isActive = ownerTab === item.id;
@@ -1530,7 +1670,16 @@ export function DashboardShell() {
         <ExpandingIconTabs
           ariaLabel="Mobile navigation"
           activeId={
-            ["menu", "chef", "tenants", "bot", "profile"].includes(ownerTab)
+            [
+              "menu",
+              "chef",
+              "tenants",
+              "complaints",
+              "bot",
+              "subscription",
+              "profile",
+              "contact",
+            ].includes(ownerTab)
               ? "more"
               : ownerTab
           }

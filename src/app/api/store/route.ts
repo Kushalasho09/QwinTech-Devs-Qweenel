@@ -1,21 +1,88 @@
-import { NextResponse } from "next/server";
+import crypto from "node:crypto";
+import { NextRequest, NextResponse } from "next/server";
 import {
   DEFAULT_PLANS,
   readDb,
   writeDb,
   type ChefMember,
+  type QwinBotDb,
   type StaffMember,
   type SubscriptionPlan,
+  type SubscriptionRequest,
 } from "@/lib/db";
+import {
+  verifyAdminSessionToken,
+  verifyOwnerSessionToken,
+} from "@/lib/session";
+import { activateSubscriptionPlan } from "@/lib/subscription";
 import type { MealResponseStatus, MealType } from "@/lib/mock-data";
 import type { PgClient, PgProfileDetails } from "@/lib/admin-mock-data";
 
-export async function GET() {
-  const db = readDb();
-  return NextResponse.json(db);
+function normalize10(phone: string): string {
+  const digits = phone.replace(/\D/g, "");
+  return digits.length >= 10 ? digits.slice(-10) : digits;
 }
 
-export async function POST(req: Request) {
+function sanitizeDbForOwner(db: QwinBotDb, ownerPhone10: string): QwinBotDb {
+  const ownedPgs = db.pgClients.filter(
+    (c) => normalize10(c.ownerPhone) === ownerPhone10
+  );
+  const ownedPgIds = new Set(ownedPgs.map((c) => c.id));
+  const includeLegacy = ownedPgIds.size > 0;
+  const belongsToOwner = (pgId?: string) =>
+    pgId ? ownedPgIds.has(pgId) : includeLegacy;
+
+  const scopedTenants = db.tenants.filter((t) => belongsToOwner(t.pgId));
+  const scopedTenantIds = new Set(scopedTenants.map((t) => t.id));
+
+  return {
+    ...db,
+    pgClients: ownedPgs.map(({ passcode: _passcode, ...rest }) => rest),
+    rooms: db.rooms.filter((r) => belongsToOwner(r.pgId)),
+    tenants: scopedTenants,
+    paymentHistory: db.paymentHistory.filter((p) =>
+      scopedTenantIds.has(p.tenantId)
+    ),
+    paymentProofs: db.paymentProofs.filter(
+      (p) => belongsToOwner(p.pgId) || scopedTenantIds.has(p.tenantId)
+    ),
+    subscriptionRequests: db.subscriptionRequests.filter((r) =>
+      ownedPgIds.has(r.pgId)
+    ),
+    razorpayPayments: [],
+    complaints: db.complaints.filter((c) => belongsToOwner(c.pgId)),
+    chefs: db.chefs.filter((c) => belongsToOwner(c.pgId)),
+    staff: db.staff.filter((s) => belongsToOwner(s.pgId)),
+  };
+}
+
+export async function GET(req: NextRequest) {
+  const db = readDb();
+  if (req.nextUrl.searchParams.get("public") === "1") {
+    return NextResponse.json({
+      plans: db.plans,
+      onboardingMessageTemplate: db.onboardingMessageTemplate,
+    });
+  }
+
+  const isAdmin = verifyAdminSessionToken(
+    req.cookies.get("qwinbot_admin_session")?.value
+  );
+  if (isAdmin) {
+    return NextResponse.json(db);
+  }
+
+  const ownerPhone10 = verifyOwnerSessionToken(
+    req.cookies.get("qwinbot_owner_session")?.value
+  );
+  if (!ownerPhone10) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  return NextResponse.json(sanitizeDbForOwner(db, ownerPhone10));
+}
+
+export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
     const db = readDb();
@@ -53,30 +120,136 @@ export async function POST(req: Request) {
           { status: 409 }
         );
       }
-      const generatedPasscode =
-        client.passcode?.trim() ||
-        String(Math.floor(1000 + Math.random() * 9000));
+      const generatedPasscode = String(crypto.randomInt(1000, 10000));
       const now = new Date();
-      const trialDays = client.status === "active" ? 30 : 7;
+      const trialDays = 7;
       const expiresAt = new Date(
         now.getTime() + trialDays * 24 * 60 * 60 * 1000
       );
       const created: PgClient = {
-        ...client,
-        passcode: generatedPasscode,
         id: `pg${Date.now()}`,
+        name: String(client.name || "").trim(),
+        area: String(client.area || "").trim(),
+        ownerName: String(client.ownerName || "").trim(),
+        ownerPhone: String(client.ownerPhone || "").trim(),
+        beds: Math.max(1, Number(client.beds) || 20),
+        status: "trial",
+        botOnline: true,
+        groupLinked: "",
+        planId: "trial",
+        plan: "7-Day Free Trial",
+        monthlyFee: 0,
+        passcode: generatedPasscode,
         joinedAt: now.toLocaleDateString("en-IN", {
           day: "2-digit",
           month: "short",
           year: "numeric",
         }),
-        planStartedAt: client.planStartedAt || now.toISOString(),
-        planExpiresAt: client.planExpiresAt || expiresAt.toISOString(),
+        planStartedAt: now.toISOString(),
+        planExpiresAt: expiresAt.toISOString(),
       };
       db.pgClients.unshift(created);
       writeDb(db);
-      return NextResponse.json({ ok: true, client: created, db });
+      return NextResponse.json({
+        ok: true,
+        client: created,
+        db: sanitizeDbForOwner(db, target10),
+      });
     }
+
+    const isAdmin = verifyAdminSessionToken(
+      req.cookies.get("qwinbot_admin_session")?.value
+    );
+    const ownerPhone10 = verifyOwnerSessionToken(
+      req.cookies.get("qwinbot_owner_session")?.value
+    );
+    if (!isAdmin && !ownerPhone10) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const ADMIN_ONLY_ACTIONS = new Set([
+      "delete_pg",
+      "toggle_pg_bot",
+      "set_pg_status",
+      "update_plans",
+      "update_admin_payment",
+      "simulate_pg_expiry",
+      "review_subscription_request",
+      "update_onboarding_template",
+    ]);
+    if (ADMIN_ONLY_ACTIONS.has(action) && !isAdmin) {
+      return NextResponse.json(
+        { error: "Forbidden: Admin session required." },
+        { status: 403 }
+      );
+    }
+
+    const ownedPgIds = new Set(
+      db.pgClients
+        .filter((c) => normalize10(c.ownerPhone) === (ownerPhone10 || ""))
+        .map((c) => c.id)
+    );
+    const ownsPgOrLegacy = (pgId?: string) =>
+      pgId ? ownedPgIds.has(pgId) : ownedPgIds.size > 0;
+
+    if (!isAdmin) {
+      if (typeof body.pgId === "string" && body.pgId && !ownedPgIds.has(body.pgId)) {
+        return NextResponse.json({ error: "Forbidden for this PG." }, { status: 403 });
+      }
+      if (action === "complete_profile" && !ownedPgIds.has(String(body.id || ""))) {
+        return NextResponse.json({ error: "Forbidden for this PG." }, { status: 403 });
+      }
+      if (["edit_room", "update_meter"].includes(action)) {
+        const room = db.rooms.find((r) => r.id === (body.roomId || body.id));
+        if (room && !ownsPgOrLegacy(room.pgId)) {
+          return NextResponse.json({ error: "Forbidden for this room." }, { status: 403 });
+        }
+      }
+      if (
+        [
+          "update_tenant",
+          "remove_tenant",
+          "mark_paid",
+          "send_bill",
+          "simulate_response",
+          "clear_notice",
+          "update_police_verification",
+        ].includes(action)
+      ) {
+        const tenant = db.tenants.find((t) => t.id === (body.tenantId || body.id));
+        if (tenant && !ownsPgOrLegacy(tenant.pgId)) {
+          return NextResponse.json({ error: "Forbidden for this tenant." }, { status: 403 });
+        }
+      }
+      if (["toggle_chef", "delete_chef"].includes(action)) {
+        const chef = db.chefs.find((c) => c.id === body.id);
+        if (chef && !ownsPgOrLegacy(chef.pgId)) {
+          return NextResponse.json({ error: "Forbidden." }, { status: 403 });
+        }
+      }
+      if (["toggle_staff", "delete_staff"].includes(action)) {
+        const staffMember = db.staff.find((s) => s.id === body.id);
+        if (staffMember && !ownsPgOrLegacy(staffMember.pgId)) {
+          return NextResponse.json({ error: "Forbidden." }, { status: 403 });
+        }
+      }
+      if (["update_complaint_status", "delete_complaint"].includes(action)) {
+        const comp = db.complaints.find((c) => c.id === body.id);
+        if (comp && !ownsPgOrLegacy(comp.pgId)) {
+          return NextResponse.json({ error: "Forbidden." }, { status: 403 });
+        }
+      }
+    }
+
+    const resJson = (payload: Record<string, unknown>, status = 200) => {
+      if (!isAdmin && ownerPhone10 && payload.db) {
+        return NextResponse.json(
+          { ...payload, db: sanitizeDbForOwner(payload.db as QwinBotDb, ownerPhone10) },
+          { status }
+        );
+      }
+      return NextResponse.json(payload, { status });
+    };
 
     if (action === "complete_profile") {
       const { id, name, area, ownerName, beds, profile } = body as {
@@ -87,6 +260,37 @@ export async function POST(req: Request) {
         beds: number;
         profile: PgProfileDetails;
       };
+      const existingPg = db.pgClients.find((c) => c.id === id);
+      const normalizedUpi = String(profile?.upiId || "").trim().toLowerCase();
+      const isTrialPg =
+        existingPg &&
+        (existingPg.status === "trial" || existingPg.planId === "trial-14");
+      if (normalizedUpi && isTrialPg && existingPg) {
+        const upiUsedByOtherTrial = db.pgClients.some(
+          (c) =>
+            c.id !== id &&
+            normalize10(c.ownerPhone) !== normalize10(existingPg.ownerPhone) &&
+            c.profile?.upiId?.trim().toLowerCase() === normalizedUpi
+        );
+        const oldOwnUpi = existingPg.profile?.upiId?.trim().toLowerCase();
+        if (
+          upiUsedByOtherTrial ||
+          ((db.usedTrialUpiIds || []).includes(normalizedUpi) &&
+            oldOwnUpi !== normalizedUpi)
+        ) {
+          return NextResponse.json(
+            {
+              error:
+                "This UPI ID has already been used for a trial on another account. Please upgrade to a regular plan.",
+            },
+            { status: 400 }
+          );
+        }
+        db.usedTrialUpiIds = Array.from(
+          new Set([...(db.usedTrialUpiIds || []), normalizedUpi])
+        );
+      }
+
       db.pgClients = db.pgClients.map((c) =>
         c.id === id
           ? {
@@ -101,7 +305,7 @@ export async function POST(req: Request) {
           : c
       );
       writeDb(db);
-      return NextResponse.json({ ok: true, db });
+      return resJson({ ok: true, db });
     }
 
     if (action === "delete_pg") {
@@ -117,7 +321,7 @@ export async function POST(req: Request) {
         delete db.pgMenus[id];
       }
       writeDb(db);
-      return NextResponse.json({ ok: true, db });
+      return resJson({ ok: true, db });
     }
 
     if (action === "toggle_pg_bot") {
@@ -136,7 +340,7 @@ export async function POST(req: Request) {
           : c
       );
       writeDb(db);
-      return NextResponse.json({ ok: true, db });
+      return resJson({ ok: true, db });
     }
 
     if (action === "add_room") {
@@ -162,7 +366,7 @@ export async function POST(req: Request) {
         currMeter: Number(prevMeter) || 0,
       });
       writeDb(db);
-      return NextResponse.json({ ok: true, db });
+      return resJson({ ok: true, db });
     }
 
     if (action === "edit_room") {
@@ -189,7 +393,7 @@ export async function POST(req: Request) {
           : r
       );
       writeDb(db);
-      return NextResponse.json({ ok: true, db });
+      return resJson({ ok: true, db });
     }
 
     if (action === "add_tenant") {
@@ -218,6 +422,12 @@ export async function POST(req: Request) {
         depositDate?: string;
         signatureDataUrl?: string;
       };
+      if (!String(name || "").trim() || !String(phone || "").trim()) {
+        return NextResponse.json(
+          { error: "Tenant name and phone are required." },
+          { status: 400 }
+        );
+      }
       const room = db.rooms.find((r) => r.id === roomId);
       if (!room) {
         return NextResponse.json({ error: "Room not found" }, { status: 404 });
@@ -255,7 +465,7 @@ export async function POST(req: Request) {
         billStatus: "pending",
       });
       writeDb(db);
-      return NextResponse.json({ ok: true, db });
+      return resJson({ ok: true, db });
     }
 
     if (action === "update_tenant") {
@@ -311,14 +521,14 @@ export async function POST(req: Request) {
           : t
       );
       writeDb(db);
-      return NextResponse.json({ ok: true, db });
+      return resJson({ ok: true, db });
     }
 
     if (action === "remove_tenant") {
       const { tenantId } = body as { tenantId: string };
       db.tenants = db.tenants.filter((t) => t.id !== tenantId);
       writeDb(db);
-      return NextResponse.json({ ok: true, db });
+      return resJson({ ok: true, db });
     }
 
     if (action === "update_menu") {
@@ -328,6 +538,16 @@ export async function POST(req: Request) {
         meal: MealType;
         value: string;
       };
+      if (
+        typeof day !== "string" ||
+        !["Breakfast", "Lunch", "Dinner"].includes(String(meal)) ||
+        typeof value !== "string"
+      ) {
+        return NextResponse.json(
+          { error: "Valid day, meal, and value are required." },
+          { status: 400 }
+        );
+      }
       const mealKey = meal.toLowerCase() as "breakfast" | "lunch" | "dinner";
       const targetPgId = pgId || db.pgClients[0]?.id;
       if (targetPgId) {
@@ -346,7 +566,7 @@ export async function POST(req: Request) {
         );
       }
       writeDb(db);
-      return NextResponse.json({ ok: true, db });
+      return resJson({ ok: true, db });
     }
 
     if (action === "add_quick_dish") {
@@ -356,14 +576,14 @@ export async function POST(req: Request) {
         db.quickDishes[meal].push(clean);
         writeDb(db);
       }
-      return NextResponse.json({ ok: true, db });
+      return resJson({ ok: true, db });
     }
 
     if (action === "remove_quick_dish") {
       const { meal, dish } = body as { meal: MealType; dish: string };
       db.quickDishes[meal] = db.quickDishes[meal].filter((d) => d !== dish);
       writeDb(db);
-      return NextResponse.json({ ok: true, db });
+      return resJson({ ok: true, db });
     }
 
     if (action === "update_meal_timing") {
@@ -374,7 +594,7 @@ export async function POST(req: Request) {
       };
       db.mealTimings[meal] = { enabled, time };
       writeDb(db);
-      return NextResponse.json({ ok: true, db });
+      return resJson({ ok: true, db });
     }
 
     if (action === "update_meter") {
@@ -394,7 +614,7 @@ export async function POST(req: Request) {
           : r
       );
       writeDb(db);
-      return NextResponse.json({ ok: true, db });
+      return resJson({ ok: true, db });
     }
 
     if (action === "mark_paid") {
@@ -463,7 +683,7 @@ export async function POST(req: Request) {
       }
 
       writeDb(db);
-      return NextResponse.json({ ok: true, db });
+      return resJson({ ok: true, db });
     }
 
     if (action === "send_bill") {
@@ -472,15 +692,19 @@ export async function POST(req: Request) {
         t.id === tenantId ? { ...t, billStatus: "sent" } : t
       );
       writeDb(db);
-      return NextResponse.json({ ok: true, db });
+      return resJson({ ok: true, db });
     }
 
     if (action === "send_all_bills") {
-      db.tenants = db.tenants.map((t) =>
-        t.billStatus === "pending" ? { ...t, billStatus: "sent" } : t
-      );
+      const targetPgId = typeof body.pgId === "string" ? body.pgId : undefined;
+      db.tenants = db.tenants.map((t) => {
+        if (t.billStatus !== "pending") return t;
+        if (!isAdmin && !ownsPgOrLegacy(t.pgId)) return t;
+        if (targetPgId && t.pgId && t.pgId !== targetPgId) return t;
+        return { ...t, billStatus: "sent" };
+      });
       writeDb(db);
-      return NextResponse.json({ ok: true, db });
+      return resJson({ ok: true, db });
     }
 
     if (action === "simulate_response") {
@@ -490,6 +714,16 @@ export async function POST(req: Request) {
         status: MealResponseStatus;
         addGuest?: boolean;
       };
+      if (
+        typeof tenantId !== "string" ||
+        !["Breakfast", "Lunch", "Dinner"].includes(String(meal)) ||
+        !["eating", "skip", "pending"].includes(String(status))
+      ) {
+        return NextResponse.json(
+          { error: "Valid tenantId, meal, and status are required." },
+          { status: 400 }
+        );
+      }
       const mealKey = meal.toLowerCase() as "breakfast" | "lunch" | "dinner";
       db.tenants = db.tenants.map((t) =>
         t.id === tenantId
@@ -502,7 +736,7 @@ export async function POST(req: Request) {
           : t
       );
       writeDb(db);
-      return NextResponse.json({ ok: true, db });
+      return resJson({ ok: true, db });
     }
 
     if (action === "add_chef") {
@@ -522,7 +756,7 @@ export async function POST(req: Request) {
       };
       db.chefs.push(chef);
       writeDb(db);
-      return NextResponse.json({ ok: true, chef, db });
+      return resJson({ ok: true, chef, db });
     }
 
     if (action === "toggle_chef") {
@@ -531,14 +765,14 @@ export async function POST(req: Request) {
         c.id === id ? { ...c, active: !c.active } : c
       );
       writeDb(db);
-      return NextResponse.json({ ok: true, db });
+      return resJson({ ok: true, db });
     }
 
     if (action === "delete_chef") {
       const { id } = body as { id: string };
       db.chefs = db.chefs.filter((c) => c.id !== id);
       writeDb(db);
-      return NextResponse.json({ ok: true, db });
+      return resJson({ ok: true, db });
     }
 
     if (action === "add_staff") {
@@ -558,7 +792,7 @@ export async function POST(req: Request) {
       };
       db.staff.push(member);
       writeDb(db);
-      return NextResponse.json({ ok: true, staff: member, db });
+      return resJson({ ok: true, staff: member, db });
     }
 
     if (action === "toggle_staff") {
@@ -567,14 +801,14 @@ export async function POST(req: Request) {
         s.id === id ? { ...s, active: !s.active } : s
       );
       writeDb(db);
-      return NextResponse.json({ ok: true, db });
+      return resJson({ ok: true, db });
     }
 
     if (action === "delete_staff") {
       const { id } = body as { id: string };
       db.staff = db.staff.filter((s) => s.id !== id);
       writeDb(db);
-      return NextResponse.json({ ok: true, db });
+      return resJson({ ok: true, db });
     }
 
     if (action === "update_chef_settings") {
@@ -591,7 +825,7 @@ export async function POST(req: Request) {
         db.chefMessageTemplate = chefMessageTemplate;
       }
       writeDb(db);
-      return NextResponse.json({ ok: true, db });
+      return resJson({ ok: true, db });
     }
 
     if (action === "set_pg_status") {
@@ -609,7 +843,7 @@ export async function POST(req: Request) {
           : c
       );
       writeDb(db);
-      return NextResponse.json({ ok: true, db });
+      return resJson({ ok: true, db });
     }
 
     if (action === "update_plans") {
@@ -623,7 +857,7 @@ export async function POST(req: Request) {
           ? plans
           : db.plans;
       writeDb(db);
-      return NextResponse.json({ ok: true, db });
+      return resJson({ ok: true, db });
     }
 
     if (action === "update_admin_payment") {
@@ -641,7 +875,7 @@ export async function POST(req: Request) {
             : db.adminPaymentSettings?.qrDataUrl || "",
       };
       writeDb(db);
-      return NextResponse.json({ ok: true, db });
+      return resJson({ ok: true, db });
     }
 
     if (action === "request_subscription") {
@@ -674,6 +908,61 @@ export async function POST(req: Request) {
           { status: 404 }
         );
       }
+
+      // Anti-abuse guard for 14-day trial / trial plans
+      if (plan.isTrial) {
+        const pgGroup = pg.groupLinked?.trim() || "";
+        const pgUpi = pg.profile?.upiId?.trim().toLowerCase() || "";
+        if (
+          (pgGroup.endsWith("@g.us") &&
+            (db.usedTrialGroupIds || []).includes(pgGroup)) ||
+          (pgUpi && (db.usedTrialUpiIds || []).includes(pgUpi))
+        ) {
+          return NextResponse.json(
+            {
+              error:
+                "Trial already used for this WhatsApp group or UPI ID. Please choose a regular plan.",
+            },
+            { status: 400 }
+          );
+        }
+      }
+
+      // Pro / Multi-PG / 14-Day Trial validation when adding an extra PG
+      if (newPgPayload) {
+        const expiryMs = pg.planExpiresAt
+          ? new Date(pg.planExpiresAt).getTime()
+          : 0;
+        const isExpired = !expiryMs || expiryMs <= Date.now();
+        const canAddPg =
+          pg.status === "active" &&
+          !isExpired &&
+          ["pro", "multi-pg", "trial-14"].includes(pg.planId || "");
+        if (!canAddPg) {
+          return NextResponse.json(
+            {
+              error:
+                "An active Pro, Multi-PG, or 14-Day Trial plan is required before adding extra PG buildings.",
+            },
+            { status: 403 }
+          );
+        }
+        if (pg.planId === "trial-14") {
+          const trialPlan = db.plans.find((p) => p.id === "trial-14");
+          const maxPgs = trialPlan?.maxPgs || 2;
+          const ownedCount = db.pgClients.filter(
+            (c) => normalize10(c.ownerPhone) === normalize10(pg.ownerPhone)
+          ).length;
+          if (ownedCount >= maxPgs) {
+            return NextResponse.json(
+              {
+                error: `14-Day Trial allows up to ${maxPgs} PGs. Upgrade to Pro to add more.`,
+              },
+              { status: 400 }
+            );
+          }
+        }
+      }
       const alreadyPending =
         !newPgPayload &&
         db.subscriptionRequests.some(
@@ -691,7 +980,40 @@ export async function POST(req: Request) {
           ? Math.max(2, Number(pgCount) || 2)
           : 1;
       const amount = plan.priceMonthly * count;
-      const reqItem = {
+      const cleanNote = String(utrOrNote || "").trim();
+      const rzpPrefix = "Razorpay Verified · ";
+      const razorpayPaymentId = cleanNote.startsWith(rzpPrefix)
+        ? cleanNote.slice(rzpPrefix.length).trim()
+        : "";
+      const alreadyRedeemed =
+        Boolean(razorpayPaymentId) &&
+        db.subscriptionRequests.some(
+          (r) =>
+            r.utrOrNote === cleanNote ||
+            (r.utrOrNote && r.utrOrNote.includes(razorpayPaymentId))
+        );
+      const matchedPayment =
+        razorpayPaymentId && Array.isArray(db.razorpayPayments)
+          ? db.razorpayPayments.find(
+              (p) =>
+                p.paymentId === razorpayPaymentId &&
+                p.status === "paid" &&
+                p.amount === amount &&
+                p.currency === "INR" &&
+                p.planId === plan.id &&
+                p.pgId === pg.id
+            )
+          : undefined;
+      if (razorpayPaymentId && (alreadyRedeemed || !matchedPayment)) {
+        return NextResponse.json(
+          { error: "Invalid, mismatched, or already redeemed Razorpay payment." },
+          { status: 400 }
+        );
+      }
+      const verifiedRazorpayRecord = Boolean(matchedPayment);
+
+      const now = new Date();
+      const reqItem: SubscriptionRequest = {
         id: `subreq${Date.now()}`,
         pgId: pg.id,
         pgName: newPgPayload ? `${newPgPayload.name} (New PG)` : pg.name,
@@ -701,7 +1023,7 @@ export async function POST(req: Request) {
         planName: plan.name,
         pgCount: count,
         amount,
-        utrOrNote: String(utrOrNote || "").trim() || undefined,
+        utrOrNote: cleanNote || undefined,
         screenshotDataUrl: String(screenshotDataUrl || "").trim() || undefined,
         screenshotFileName:
           String(screenshotFileName || "").trim() || undefined,
@@ -712,12 +1034,21 @@ export async function POST(req: Request) {
               beds: Math.max(1, Number(newPgPayload.beds) || 20),
             }
           : undefined,
-        status: "pending" as const,
-        requestedAt: new Date().toISOString(),
+        status: verifiedRazorpayRecord ? "approved" : "pending",
+        requestedAt: now.toISOString(),
+        ...(verifiedRazorpayRecord
+          ? {
+              reviewedAt: now.toISOString(),
+              reviewNote: "Auto-approved via Razorpay",
+            }
+          : {}),
       };
       db.subscriptionRequests.unshift(reqItem);
+      if (verifiedRazorpayRecord) {
+        activateSubscriptionPlan(db, reqItem, now);
+      }
       writeDb(db);
-      return NextResponse.json({ ok: true, request: reqItem, db });
+      return resJson({ ok: true, request: reqItem, db });
     }
 
     if (action === "update_complaint_status") {
@@ -765,14 +1096,14 @@ export async function POST(req: Request) {
           : c
       );
       writeDb(db);
-      return NextResponse.json({ ok: true, db });
+      return resJson({ ok: true, db });
     }
 
     if (action === "delete_complaint") {
       const { id } = body as { id: string };
       db.complaints = db.complaints.filter((c) => c.id !== id);
       writeDb(db);
-      return NextResponse.json({ ok: true, db });
+      return resJson({ ok: true, db });
     }
 
     if (action === "simulate_pg_expiry") {
@@ -813,7 +1144,7 @@ export async function POST(req: Request) {
         };
       });
       writeDb(db);
-      return NextResponse.json({ ok: true, db });
+      return resJson({ ok: true, db });
     }
 
     if (action === "review_subscription_request") {
@@ -843,95 +1174,11 @@ export async function POST(req: Request) {
       );
 
       if (decision === "approved") {
-        if (target.newPgPayload) {
-          const parentPg = db.pgClients.find((c) => c.id === target.pgId);
-          const expiresAt = new Date(
-            now.getTime() + 30 * 24 * 60 * 60 * 1000
-          ).toISOString();
-          const newPg: PgClient = {
-            id: `pg${Date.now()}`,
-            name: target.newPgPayload.name,
-            area: target.newPgPayload.area,
-            ownerName: target.ownerName,
-            ownerPhone: target.ownerPhone,
-            beds: target.newPgPayload.beds,
-            planId: target.planId,
-            plan: `${target.planName} ₹${target.amount}`,
-            monthlyFee: target.amount,
-            status: "active",
-            botOnline: true,
-            groupLinked: parentPg?.groupLinked || "",
-            joinedAt: now.toLocaleDateString("en-IN", {
-              day: "2-digit",
-              month: "short",
-              year: "numeric",
-            }),
-            planStartedAt: reviewedAt,
-            planExpiresAt: expiresAt,
-            passcode: parentPg?.passcode,
-            profileCompleted: true,
-            profile: parentPg?.profile ? { ...parentPg.profile } : undefined,
-          };
-          db.pgClients.push(newPg);
-        } else {
-          const label =
-            target.pgCount > 1
-              ? `${target.planName} (${target.pgCount} PGs) ₹${target.amount}`
-              : `${target.planName} ₹${target.amount}`;
-
-          db.pgClients = db.pgClients.map((c) => {
-          if (c.id !== target.pgId) return c;
-          let trialEnd = c.planExpiresAt ? new Date(c.planExpiresAt) : null;
-          if (!trialEnd || Number.isNaN(trialEnd.getTime())) {
-            const joined = new Date(c.joinedAt);
-            const base = Number.isNaN(joined.getTime()) ? now : joined;
-            trialEnd = new Date(base.getTime() + 7 * 24 * 60 * 60 * 1000);
-          }
-          const inActiveTrial =
-            (c.status === "trial" || c.plan === "Trial") &&
-            trialEnd.getTime() > now.getTime();
-
-          if (inActiveTrial) {
-            const scheduledExpires = new Date(
-              trialEnd.getTime() + 30 * 24 * 60 * 60 * 1000
-            ).toISOString();
-            return {
-              ...c,
-              status: "trial",
-              botOnline: true,
-              planExpiresAt: trialEnd.toISOString(),
-              scheduledPlan: {
-                planId: target.planId,
-                planName: target.planName,
-                planLabel: label,
-                monthlyFee: target.amount,
-                startsAt: trialEnd.toISOString(),
-                expiresAt: scheduledExpires,
-              },
-            };
-          }
-
-          const expiresAt = new Date(
-            now.getTime() + 30 * 24 * 60 * 60 * 1000
-          ).toISOString();
-          return {
-            ...c,
-            status: "active",
-            botOnline: true,
-            planId: target.planId,
-            plan: label,
-            monthlyFee: target.amount,
-            planStartedAt: reviewedAt,
-            planExpiresAt: expiresAt,
-            scheduledPlan: undefined,
-            expiryReminderSentFor: undefined,
-          };
-        });
-        }
+        activateSubscriptionPlan(db, target, now);
       }
 
       writeDb(db);
-      return NextResponse.json({ ok: true, db });
+      return resJson({ ok: true, db });
     }
 
     if (action === "clear_notice") {
@@ -948,7 +1195,7 @@ export async function POST(req: Request) {
           : t
       );
       writeDb(db);
-      return NextResponse.json({ ok: true, db });
+      return resJson({ ok: true, db });
     }
 
     if (action === "import_rooms_csv") {
@@ -1093,7 +1340,7 @@ export async function POST(req: Request) {
           : t
       );
       writeDb(db);
-      return NextResponse.json({ ok: true, db });
+      return resJson({ ok: true, db });
     }
 
     if (action === "update_onboarding_template") {
@@ -1101,13 +1348,13 @@ export async function POST(req: Request) {
         typeof body.template === "string" ? body.template.trim() : "";
       db.onboardingMessageTemplate = template;
       writeDb(db);
-      return NextResponse.json({ ok: true, db });
+      return resJson({ ok: true, db });
     }
 
     return NextResponse.json({ error: "Unknown action" }, { status: 400 });
-  } catch (err) {
+  } catch {
     return NextResponse.json(
-      { error: String((err as Error)?.message || err) },
+      { error: "Internal server error." },
       { status: 500 }
     );
   }

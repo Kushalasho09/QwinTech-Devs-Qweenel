@@ -1,6 +1,7 @@
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
+import crypto from "node:crypto";
 import pino from "pino";
 import QRCode from "qrcode";
 import makeWASocket, {
@@ -10,6 +11,8 @@ import makeWASocket, {
 } from "@whiskeysockets/baileys";
 
 const PORT = Number(process.env.WA_WORKER_PORT || 3001);
+const HOST = process.env.WA_WORKER_HOST || "127.0.0.1";
+const WORKER_SECRET = process.env.WA_WORKER_SECRET || "";
 
 function sanitizeScope(raw) {
   const cleaned = String(raw || "admin").replace(/[^a-zA-Z0-9_-]/g, "");
@@ -96,6 +99,18 @@ async function refreshGroups(scopeObj, slotKey) {
   }
 }
 
+function cleanupSocket(s) {
+  if (!s?.sock) return;
+  try {
+    s.sock.ev?.removeAllListeners?.("creds.update");
+    s.sock.ev?.removeAllListeners?.("connection.update");
+    s.sock.end?.();
+  } catch {
+    // ignore cleanup errors
+  }
+  s.sock = null;
+}
+
 async function startSocket(scopeObj, slotKey, pairingPhone = null) {
   const s = scopeObj.slots[slotKey];
   const authDir = getAuthDir(scopeObj.key, slotKey);
@@ -114,6 +129,7 @@ async function startSocket(scopeObj, slotKey, pairingPhone = null) {
     return;
   }
 
+  cleanupSocket(s);
   s.status = "connecting";
   s.lastError = null;
   s.qrDataUrl = null;
@@ -166,12 +182,16 @@ async function startSocket(scopeObj, slotKey, pairingPhone = null) {
       const { connection, lastDisconnect, qr } = update;
 
       if (qr && !pairingPhone) {
-        s.status = "qr";
-        s.qrDataUrl = await QRCode.toDataURL(qr, {
-          width: 280,
-          margin: 2,
-          color: { dark: "#0f172a", light: "#ffffff" },
-        });
+        try {
+          s.status = "qr";
+          s.qrDataUrl = await QRCode.toDataURL(qr, {
+            width: 280,
+            margin: 2,
+            color: { dark: "#0f172a", light: "#ffffff" },
+          });
+        } catch (err) {
+          s.lastError = String(err?.message || err);
+        }
       }
 
       if (connection === "open") {
@@ -197,6 +217,7 @@ async function startSocket(scopeObj, slotKey, pairingPhone = null) {
       if (connection === "close") {
         const code = lastDisconnect?.error?.output?.statusCode;
         const shouldReconnect = code !== DisconnectReason.loggedOut;
+        cleanupSocket(s);
         s.status = "disconnected";
         s.qrDataUrl = null;
         s.pairingCode = null;
@@ -254,12 +275,55 @@ function sendJson(res, code, data) {
   res.end(JSON.stringify(data));
 }
 
+function normalizeWhatsAppDigits(raw) {
+  let digits = String(raw || "").replace(/\D/g, "");
+  if (digits.length === 11 && digits.startsWith("0")) {
+    digits = digits.slice(1);
+  }
+  if (digits.length === 10) {
+    return `91${digits}`;
+  }
+  return digits;
+}
+
 const server = http.createServer(async (req, res) => {
-  const parsedUrl = new URL(req.url || "/", `http://localhost:${PORT}`);
+  try {
+  if (WORKER_SECRET) {
+    const provided = String(req.headers["x-worker-secret"] || "");
+    const a = Buffer.from(provided, "utf8");
+    const b = Buffer.from(WORKER_SECRET, "utf8");
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+      return sendJson(res, 401, { error: "Unauthorized" });
+    }
+  }
+
+  const parsedUrl = new URL(req.url || "/", `http://${HOST}:${PORT}`);
   const pathname = parsedUrl.pathname;
 
   if (req.method === "GET" && pathname === "/status") {
-    const scopeObj = getScope(parsedUrl.searchParams.get("scope"));
+    const key = sanitizeScope(parsedUrl.searchParams.get("scope"));
+    const hasAuth =
+      fs.existsSync(getAuthDir(key, "owner")) ||
+      fs.existsSync(getAuthDir(key, "dedicated"));
+    if (!scopes.has(key) && !hasAuth) {
+      const empty = createSlotState();
+      return sendJson(res, 200, {
+        scope: key,
+        activeSender: "owner",
+        slots: {
+          owner: serializeSlot(empty),
+          dedicated: serializeSlot(empty),
+        },
+        activityLog: [],
+        status: "disconnected",
+        qrDataUrl: null,
+        pairingCode: null,
+        user: null,
+        groups: [],
+        lastError: null,
+      });
+    }
+    const scopeObj = getScope(key);
     const effective = resolveSlotKey(scopeObj);
     const activeSlot = scopeObj.slots[effective];
     return sendJson(res, 200, {
@@ -295,13 +359,12 @@ const server = http.createServer(async (req, res) => {
     const { slot, scope, phone } = await readJson(req);
     const scopeObj = getScope(scope);
     const slotKey = slot === "dedicated" ? "dedicated" : "owner";
-    const digits = String(phone || "").replace(/\D/g, "");
-    if (digits.length < 10) {
+    const normalized = normalizeWhatsAppDigits(phone);
+    if (normalized.length < 10) {
       return sendJson(res, 400, {
         error: "Enter a valid 10-digit WhatsApp number.",
       });
     }
-    const normalized = digits.length === 10 ? `91${digits}` : digits;
     // Reset disconnected/qr socket so pairing code attaches cleanly
     const existing = scopeObj.slots[slotKey];
     if (existing.sock && existing.status !== "connected") {
@@ -450,11 +513,13 @@ const server = http.createServer(async (req, res) => {
           error: `WhatsApp (${slotKey}) is not connected yet.`,
         });
       }
-      const digits = String(phone || "").replace(/\D/g, "");
-      if (!digits || !message) {
-        return sendJson(res, 400, { error: "phone and message are required." });
+      const normalized = normalizeWhatsAppDigits(phone);
+      if (normalized.length < 10 || !message) {
+        return sendJson(res, 400, {
+          error: "Valid 10-digit phone and message are required.",
+        });
       }
-      const jid = `${digits.length === 10 ? "91" + digits : digits}@s.whatsapp.net`;
+      const jid = `${normalized}@s.whatsapp.net`;
       const match = String(imageDataUrl || "").match(
         /^data:image\/[^;]+;base64,(.+)$/
       );
@@ -469,7 +534,7 @@ const server = http.createServer(async (req, res) => {
       logActivity(
         scopeObj,
         "Sent Direct Message",
-        `Message → +${digits.slice(-10)}`,
+        `Message → +${normalized.slice(-10)}`,
         slotKey
       );
       return sendJson(res, 200, { ok: true, jid, sentFrom: slotKey });
@@ -495,11 +560,10 @@ const server = http.createServer(async (req, res) => {
       if (!s) {
         return sendJson(res, 200, { connected: false, available: null });
       }
-      const digits = String(phone || "").replace(/\D/g, "");
-      if (digits.length < 10) {
+      const normalized = normalizeWhatsAppDigits(phone);
+      if (normalized.length < 10) {
         return sendJson(res, 400, { error: "Valid phone number is required." });
       }
-      const normalized = digits.length === 10 ? `91${digits}` : digits;
       const result = await s.sock.onWhatsApp(normalized);
       const match = Array.isArray(result) ? result[0] : null;
       return sendJson(res, 200, {
@@ -513,10 +577,21 @@ const server = http.createServer(async (req, res) => {
   }
 
   sendJson(res, 404, { error: "Not found" });
+  } catch (err) {
+    if (!res.headersSent) {
+      const code = err instanceof SyntaxError ? 400 : 500;
+      sendJson(res, code, {
+        error:
+          err instanceof SyntaxError
+            ? "Invalid JSON payload."
+            : String(err?.message || err),
+      });
+    }
+  }
 });
 
-server.listen(PORT, () => {
-  console.log(`Qweenel WhatsApp Worker listening on http://localhost:${PORT}`);
+server.listen(PORT, HOST, () => {
+  console.log(`Qweenel WhatsApp Worker listening on http://${HOST}:${PORT}`);
   // Auto-resume any isolated scope sessions saved on disk
   try {
     const entries = fs.readdirSync(process.cwd());

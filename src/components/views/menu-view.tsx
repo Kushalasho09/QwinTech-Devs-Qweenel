@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Check, Clock, Play, Plus, Send, X } from "lucide-react";
+import { Check, Clock, Plus, Send, X } from "lucide-react";
 import {
   Card,
   CardContent,
@@ -12,11 +12,6 @@ import {
   Input,
   Switch,
 } from "@/components/ui/primitives";
-import {
-  WaSimulateModal,
-  type WaSimulatePayload,
-} from "@/components/ui/wa-simulate-modal";
-import { renderMenuIntro } from "@/lib/message-templates";
 import type { DayMenu, MealType } from "@/lib/mock-data";
 
 export interface MealScheduleConfig {
@@ -42,10 +37,6 @@ export function MenuView({
   weeklyMenu,
   quickDishes,
   mealTimings,
-  pgName = "Qweenel PG",
-  dinnerCutoff = "18:00",
-  menuMessageTemplate,
-  ownerPhone,
   onUpdateMenu,
   onAddQuickDish,
   onRemoveQuickDish,
@@ -60,8 +51,21 @@ export function MenuView({
     }
   );
   const [savedNotice, setSavedNotice] = React.useState(false);
-  const [simulatePayload, setSimulatePayload] =
-    React.useState<WaSimulatePayload | null>(null);
+  const [hasEdits, setHasEdits] = React.useState(false);
+
+  const updateMenu = (day: string, meal: MealType, value: string) => {
+    setHasEdits(true);
+    onUpdateMenu(day, meal, value);
+  };
+
+  const updateMealTiming = (
+    meal: MealType,
+    enabled: boolean,
+    time: string
+  ) => {
+    setHasEdits(true);
+    onUpdateMealTiming(meal, enabled, time);
+  };
 
   const currentDayMenu =
     weeklyMenu.find((m) => m.day === selectedDay) ?? weeklyMenu[0];
@@ -75,10 +79,10 @@ export function MenuView({
 
     if (existing.includes(dish)) {
       const updated = existing.filter((item) => item !== dish).join(", ");
-      onUpdateMenu(selectedDay, meal, updated);
+      updateMenu(selectedDay, meal, updated);
     } else {
       const updated = [...existing, dish].join(", ");
-      onUpdateMenu(selectedDay, meal, updated);
+      updateMenu(selectedDay, meal, updated);
     }
   };
 
@@ -93,12 +97,14 @@ export function MenuView({
       .map((s) => s.trim())
       .filter(Boolean);
     if (!existing.includes(dish)) {
-      onUpdateMenu(selectedDay, meal, [...existing, dish].join(", "));
+      updateMenu(selectedDay, meal, [...existing, dish].join(", "));
     }
     setNewDishText((prev) => ({ ...prev, [meal]: "" }));
   };
 
   const handleSave = () => {
+    if (!hasEdits) return;
+    setHasEdits(false);
     setSavedNotice(true);
     setTimeout(() => setSavedNotice(false), 2500);
   };
@@ -124,58 +130,6 @@ export function MenuView({
             </button>
           ))}
         </div>
-
-        <div className="flex flex-wrap gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              const intro = renderMenuIntro(menuMessageTemplate, {
-                pgName,
-                day: selectedDay,
-                cutoff: dinnerCutoff,
-                breakfast: currentDayMenu.breakfast,
-                lunch: currentDayMenu.lunch,
-                dinner: currentDayMenu.dinner,
-              });
-              setSimulatePayload({
-                mode: "menu",
-                title: `Simulate ${selectedDay} Menu Poll`,
-                message: intro,
-                pollTitle: `${pgName} · ${selectedDay} Meals`,
-                pollOptions: [
-                  `☀️ Breakfast — ${currentDayMenu.breakfast || "Yes"}`,
-                  `🍛 Lunch — ${currentDayMenu.lunch || "Yes"}`,
-                  `🌙 Dinner — ${currentDayMenu.dinner || "Yes"}`,
-                  "❌ Skipping All Meals",
-                ],
-                defaultPhone: ownerPhone,
-              });
-            }}
-            className="flex-1 sm:flex-none"
-          >
-            <Play className="h-3.5 w-3.5 text-[var(--fy-mark)]" />
-            Simulate Menu Poll
-          </Button>
-          <Button
-            size="sm"
-            onClick={handleSave}
-            className="flex-1 sm:flex-none"
-          >
-          {savedNotice ? (
-            <>
-              <Check className="h-3.5 w-3.5" />
-              Menu Synced to Bot
-            </>
-          ) : (
-            <>
-              <Send className="h-3.5 w-3.5" />
-              Save &amp; Sync Weekly Menu
-            </>
-          )}
-        </Button>
-        </div>
       </div>
 
       {/* 3 Meal Editors */}
@@ -199,7 +153,7 @@ export function MenuView({
                   <Switch
                     checked={timing.enabled}
                     onCheckedChange={(val) =>
-                      onUpdateMealTiming(meal, val, timing.time)
+                      updateMealTiming(meal, val, timing.time)
                     }
                     label={`Auto send ${meal}`}
                   />
@@ -216,7 +170,7 @@ export function MenuView({
                     value={timing.time}
                     disabled={!timing.enabled}
                     onChange={(e) =>
-                      onUpdateMealTiming(meal, timing.enabled, e.target.value)
+                      updateMealTiming(meal, timing.enabled, e.target.value)
                     }
                     className="rounded-lg border border-border bg-card px-2 py-1 font-mono text-xs font-medium text-foreground outline-none focus-visible:border-[var(--fy-600)] disabled:opacity-50"
                   />
@@ -232,7 +186,7 @@ export function MenuView({
                     <Input
                       value={currentValue}
                       onChange={(e) =>
-                        onUpdateMenu(selectedDay, meal, e.target.value)
+                        updateMenu(selectedDay, meal, e.target.value)
                       }
                       placeholder="Type dishes separated by comma..."
                     />
@@ -319,6 +273,28 @@ export function MenuView({
             </Card>
           );
         })}
+      </div>
+
+      {/* Save & Sync CTA (enabled only when menu/timings are edited) */}
+      <div className="flex justify-end">
+        <Button
+          size="sm"
+          disabled={!hasEdits && !savedNotice}
+          onClick={handleSave}
+          className="w-full sm:w-auto"
+        >
+          {savedNotice ? (
+            <>
+              <Check className="h-3.5 w-3.5" />
+              Menu Synced to Bot
+            </>
+          ) : (
+            <>
+              <Send className="h-3.5 w-3.5" />
+              Save &amp; Sync Weekly Menu
+            </>
+          )}
+        </Button>
       </div>
 
       {/* Full Week Matrix (Cards on mobile, Table on md+) */}
@@ -415,12 +391,6 @@ export function MenuView({
           </div>
         </CardContent>
       </Card>
-
-      <WaSimulateModal
-        open={Boolean(simulatePayload)}
-        onClose={() => setSimulatePayload(null)}
-        payload={simulatePayload}
-      />
     </div>
   );
 }

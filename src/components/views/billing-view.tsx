@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { motion, AnimatePresence } from "motion/react";
-import { AlertTriangle, Check, CheckCircle2, ChevronDown, History, Image as ImageIcon, Play, Receipt, Send, X, Zap } from "lucide-react";
+import { AlertTriangle, Check, CheckCircle2, ChevronDown, History, Image as ImageIcon, Receipt, Send, X, Zap } from "lucide-react";
 import {
   Card,
   CardContent,
@@ -14,11 +14,7 @@ import {
   Input,
   Select,
 } from "@/components/ui/primitives";
-import {
-  WaSimulateModal,
-  type WaSimulatePayload,
-} from "@/components/ui/wa-simulate-modal";
-import { renderBillMessage } from "@/lib/message-templates";
+import { SlideToConfirm } from "@/components/ui/slide-to-confirm";
 import { generateFernlyReceiptPng } from "@/lib/receipt-image";
 import type { Room, Tenant } from "@/lib/mock-data";
 import type { PaymentProof, PaymentRecord } from "@/lib/db";
@@ -28,6 +24,7 @@ interface BillingViewProps {
   tenants: Tenant[];
   paymentHistory: PaymentRecord[];
   paymentProofs: PaymentProof[];
+  pgId?: string;
   pgName?: string;
   rentDueDay?: number;
   lateFeeEnabled?: boolean;
@@ -49,22 +46,19 @@ interface BillingViewProps {
 }
 
 export function BillingView({
+  pgId,
   rooms,
   tenants,
   paymentHistory,
   paymentProofs,
-  pgName = "Qweenel PG",
   rentDueDay = 8,
   lateFeeEnabled = true,
   lateFeePerDay = 100,
   lateFeeGraceDays = 0,
-  rentReminderEnabled = true,
+  pgName = "Qweenel PG",
   elecRate,
   guestPlateRate,
   upiId,
-  upiQrDataUrl,
-  billMessageTemplate,
-  ownerPhone,
   onUpdateMeter,
   onSendBill,
   onSendRoomBills,
@@ -84,17 +78,50 @@ export function BillingView({
     null
   );
   const [roomSentId, setRoomSentId] = React.useState<string | null>(null);
+  const [showMeterSplit, setShowMeterSplit] = React.useState(false);
+  const [undoConfirmTenant, setUndoConfirmTenant] =
+    React.useState<Tenant | null>(null);
 
-  const todayDate = new Date().getDate();
-  const thresholdDay = rentDueDay + lateFeeGraceDays;
-  const currentLateFee =
-    lateFeeEnabled && todayDate > thresholdDay
-      ? (todayDate - thresholdDay) * lateFeePerDay
-      : 0;
-  const [simulatePayload, setSimulatePayload] =
-    React.useState<WaSimulatePayload | null>(null);
+  const handleDownloadReceipt = (
+    tenant: Tenant,
+    elecShare: number,
+    guestCost: number,
+    total: number
+  ) => {
+    const now = new Date();
+    const monthLabel = now.toLocaleDateString("en-IN", {
+      month: "short",
+      year: "numeric",
+    });
+    const paidAtDisplay = now.toLocaleString("en-IN", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    const dataUrl = generateFernlyReceiptPng({
+      pgName,
+      tenantName: tenant.name,
+      roomNumber: tenant.roomNumber,
+      bedLabel: tenant.bedLabel,
+      monthLabel,
+      rentAmount: tenant.monthlyRent,
+      elecAmount: elecShare,
+      guestAmount: guestCost,
+      totalAmount: total,
+      paidAtDisplay,
+      receiptNo: `QB-${String(now.getTime()).slice(-6)}`,
+    });
+    if (!dataUrl) return;
+    const link = document.createElement("a");
+    link.href = dataUrl;
+    link.download = `Qweenel-Receipt-${tenant.name.replace(/\s+/g, "-")}.png`;
+    link.click();
+  };
+
   const [expandedRoomIds, setExpandedRoomIds] = React.useState<Set<string>>(
-    () => new Set(rooms[0] ? [rooms[0].id] : [])
+    () => new Set()
   );
   const [ledgerFilter, setLedgerFilter] = React.useState<"all" | "pending">(
     "all"
@@ -133,14 +160,29 @@ export function BillingView({
     setTimeout(() => setRoomSentId(null), 2500);
   };
 
-  const roomsWithTenants = rooms.filter((r) => {
-    const rTenants = tenants.filter((t) => t.roomId === r.id);
-    if (rTenants.length === 0) return false;
-    if (ledgerFilter === "pending") {
-      return rTenants.some((t) => t.billStatus !== "paid");
-    }
-    return true;
-  });
+  const allRoomsWithTenants = rooms.filter((r) =>
+    tenants.some((t) => t.roomId === r.id)
+  );
+  const pendingRoomsCount = allRoomsWithTenants.filter((r) =>
+    tenants.some((t) => t.roomId === r.id && t.billStatus !== "paid")
+  ).length;
+  const roomsWithTenants = allRoomsWithTenants
+    .filter((r) => {
+      if (ledgerFilter === "pending") {
+        return tenants.some((t) => t.roomId === r.id && t.billStatus !== "paid");
+      }
+      return true;
+    })
+    .sort((a, b) => {
+      const aPending = tenants.filter(
+        (t) => t.roomId === a.id && t.billStatus !== "paid"
+      ).length;
+      const bPending = tenants.filter(
+        (t) => t.roomId === b.id && t.billStatus !== "paid"
+      ).length;
+      if ((aPending > 0) !== (bPending > 0)) return aPending > 0 ? -1 : 1;
+      return bPending - aPending;
+    });
 
   const historyRoomTenants =
     historyRoomFilter === "all"
@@ -163,46 +205,71 @@ export function BillingView({
 
   const todayDayOfMonth = new Date().getDate();
   const unpaidTenants = tenants.filter((t) => t.billStatus !== "paid");
+  const paidTenants = tenants.filter((t) => t.billStatus === "paid");
+  const getTenantLateFee = (t: Tenant) => {
+    if (t.billStatus === "paid" || !lateFeeEnabled) return 0;
+    const thresholdDay = rentDueDay + lateFeeGraceDays;
+    return todayDayOfMonth > thresholdDay
+      ? (todayDayOfMonth - thresholdDay) * lateFeePerDay
+      : 0;
+  };
+  const getTenantTotal = (t: Tenant) =>
+    t.monthlyRent +
+    getRoomShare(t.roomId) +
+    t.guestPlates * guestPlateRate +
+    getTenantLateFee(t);
+  const totalPendingAmount = unpaidTenants.reduce(
+    (sum, t) => sum + getTenantTotal(t),
+    0
+  );
+  const totalPaidAmount = paidTenants.reduce(
+    (sum, t) => sum + getTenantTotal(t),
+    0
+  );
   const isOverdueEscalation =
     todayDayOfMonth >= rentDueDay + 3 && unpaidTenants.length > 0;
-  const isInReminderWindow =
-    todayDayOfMonth >= rentDueDay &&
-    todayDayOfMonth < rentDueDay + 3 &&
-    unpaidTenants.length > 0;
+  const showReminderBanner =
+    todayDayOfMonth >= rentDueDay && unpaidTenants.length > 0;
+
+  const handleSendReminders = async () => {
+    setSendingReminders(true);
+    setReminderFeedback(null);
+    try {
+      const res = await fetch("/api/rent-reminders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          origin: window.location.origin,
+          force: true,
+          ...(pgId ? { pgId } : {}),
+        }),
+      });
+      const data = await res.json();
+      setReminderFeedback(
+        data.ok
+          ? `Sent ${data.sentCount} rent reminder(s)${data.lateFeeApplied ? " with late fee" : ""} on WhatsApp!`
+          : data.error || "Failed to send reminders."
+      );
+    } finally {
+      setSendingReminders(false);
+    }
+  };
 
   return (
-    <div className="space-y-6">
-      {isOverdueEscalation && (
-        <div className="flex flex-wrap items-start justify-between gap-3 rounded-[20px] border border-red-500/25 bg-red-500/10 p-4 text-xs">
-          <div className="flex items-start gap-2.5">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
-            <div>
-              <p className="font-semibold text-red-700 dark:text-red-400">
-                Payment Not Received After 3 Reminder Days (Due {rentDueDay}th)
-              </p>
-              <p className="mt-0.5 text-muted-foreground">
-                {unpaidTenants.length} tenant(s) still unpaid:{" "}
-                {unpaidTenants.map((t) => `${t.name} (Room ${t.roomNumber})`).join(", ")}
-              </p>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {isInReminderWindow && (
-        <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-[20px] border border-amber-500/25 bg-amber-500/10 p-3.5 text-xs text-amber-800 dark:text-amber-300">
-          <div className="flex items-center gap-2.5">
+    <div className="space-y-4">
+      {showReminderBanner && (
+        <div
+          className={`flex items-center justify-between gap-2.5 rounded-[18px] border px-3.5 py-2.5 text-xs ${
+            isOverdueEscalation
+              ? "border-red-500/25 bg-red-500/10 text-red-700 dark:text-red-400"
+              : "border-amber-500/25 bg-amber-500/10 text-amber-800 dark:text-amber-300"
+          }`}
+        >
+          <div className="flex items-center gap-2 truncate">
             <AlertTriangle className="h-4 w-4 shrink-0" />
-            <span>
-              <strong>
-                Auto Rent Reminder{" "}
-                {rentReminderEnabled ? "Active" : "Paused"} (Due {rentDueDay}
-                th):
-              </strong>{" "}
-              {unpaidTenants.length} unpaid tenant(s)
-              {currentLateFee > 0
-                ? ` · Late Fee ₹${currentLateFee.toLocaleString("en-IN")} active`
-                : ""}
+            <span className="truncate font-medium">
+              {isOverdueEscalation ? "Overdue" : "Due"} ({rentDueDay}th) ·{" "}
+              {unpaidTenants.length} unpaid
             </span>
           </div>
           <Button
@@ -210,30 +277,10 @@ export function BillingView({
             size="sm"
             variant="outline"
             disabled={sendingReminders}
-            onClick={async () => {
-              setSendingReminders(true);
-              setReminderFeedback(null);
-              try {
-                const res = await fetch("/api/rent-reminders", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({
-                    origin: window.location.origin,
-                    force: true,
-                  }),
-                });
-                const data = await res.json();
-                setReminderFeedback(
-                  data.ok
-                    ? `Sent ${data.sentCount} rent reminder(s)${data.lateFeeApplied ? " with late fee" : ""} on WhatsApp!`
-                    : data.error || "Failed to send reminders."
-                );
-              } finally {
-                setSendingReminders(false);
-              }
-            }}
+            className="shrink-0"
+            onClick={handleSendReminders}
           >
-            {sendingReminders ? "Sending..." : "Send Due Reminders"}
+            {sendingReminders ? "Sending..." : "Remind"}
           </Button>
         </div>
       )}
@@ -242,7 +289,7 @@ export function BillingView({
           {reminderFeedback}
         </div>
       )}
-      {/* Top Sub-Tab Switcher: Current Month vs Payment Proofs vs Payment History */}
+      {/* Top Sub-Tab Switcher: Current vs Proofs vs History */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="grid w-full grid-cols-3 gap-1 rounded-full bg-card p-1 shadow-[var(--fy-shadow)] sm:inline-flex sm:w-auto">
           <button
@@ -259,7 +306,7 @@ export function BillingView({
           <button
             type="button"
             onClick={() => setSubTab("proofs")}
-            className={`inline-flex cursor-pointer items-center justify-center gap-1 truncate rounded-full px-2 py-1.5 text-[11px] font-semibold transition-all sm:px-3.5 sm:text-xs ${
+            className={`relative inline-flex cursor-pointer items-center justify-center gap-1 truncate rounded-full px-2 py-1.5 text-[11px] font-semibold transition-all sm:px-3.5 sm:text-xs ${
               subTab === "proofs"
                 ? "fy-primary"
                 : "text-muted-foreground hover:text-foreground"
@@ -267,6 +314,9 @@ export function BillingView({
           >
             <ImageIcon className="h-3 w-3 shrink-0 sm:h-3.5 sm:w-3.5" />
             <span>Proofs ({paymentProofs.length})</span>
+            {paymentProofs.length > 0 && subTab !== "proofs" && (
+              <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+            )}
           </button>
           <button
             type="button"
@@ -293,12 +343,12 @@ export function BillingView({
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
-              <ImageIcon className="h-4 w-4 text-[var(--fy-mark)]" />
-              Uploaded Payment Screenshots ({paymentProofs.length})
+              <ImageIcon className="h-4 w-4 shrink-0 text-[var(--fy-mark)]" />
+              Payment Proofs ({paymentProofs.length})
             </CardTitle>
             <CardDescription>
-              Verify tenant UPI screenshots and mark Paid — images are deleted
-              from server automatically after verification to save storage.
+              Review tenant UPI screenshots. Verified images auto-delete to save
+              storage.
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -545,25 +595,66 @@ export function BillingView({
         </Card>
       ) : (
         <>
-          {/* Room Electricity Meter Inputs */}
-      <Card>
-        <CardHeader className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <CardTitle className="flex items-center gap-2">
-              <Zap className="h-4 w-4 shrink-0 text-amber-500" />
-              Electricity Meter Split
-            </CardTitle>
-            <CardDescription className="mt-1">
-              Enter previous &amp; current meter readings to auto-calculate and
-              send to roommates
-            </CardDescription>
+          {/* Top Financial Snapshot */}
+          <div className="grid grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              onClick={() =>
+                setLedgerFilter((prev) =>
+                  prev === "pending" ? "all" : "pending"
+                )
+              }
+              className={`cursor-pointer rounded-[18px] border bg-card px-4 py-3 text-left shadow-[var(--fy-shadow)] transition-all ${
+                ledgerFilter === "pending"
+                  ? "border-amber-500/50 ring-1 ring-amber-500/30"
+                  : "border-border/70 hover:border-border"
+              }`}
+            >
+              <p className="text-[11px] font-medium text-muted-foreground">
+                Pending ({unpaidTenants.length})
+              </p>
+              <p className="mt-0.5 text-lg font-bold tabular-nums text-foreground">
+                ₹{totalPendingAmount.toLocaleString("en-IN")}
+              </p>
+            </button>
+            <div className="rounded-[18px] border border-border/70 bg-card px-4 py-3 shadow-[var(--fy-shadow)]">
+              <p className="text-[11px] font-medium text-muted-foreground">
+                Collected ({paidTenants.length})
+              </p>
+              <p className="mt-0.5 text-lg font-bold tabular-nums text-[var(--fy-mark)]">
+                ₹{totalPaidAmount.toLocaleString("en-IN")}
+              </p>
+            </div>
           </div>
-          <Badge variant="emerald" className="w-fit shrink-0">
-            Rate: ₹{elecRate}/unit{upiId ? ` · ${upiId}` : ""}
-          </Badge>
-        </CardHeader>
 
-        <CardContent>
+          {/* Collapsible Room Electricity Meter Inputs */}
+      <Card className="overflow-hidden p-0">
+        <button
+          type="button"
+          onClick={() => setShowMeterSplit((prev) => !prev)}
+          aria-expanded={showMeterSplit}
+          className="flex w-full cursor-pointer items-center justify-between gap-2 px-4 py-3.5 text-left transition-colors hover:bg-muted/30"
+        >
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <Zap className="h-4 w-4 shrink-0 text-amber-500" />
+              <span className="text-sm font-semibold text-foreground">
+                Electricity Meter Split
+              </span>
+            </div>
+            <p className="mt-0.5 truncate text-xs text-muted-foreground">
+              ₹{elecRate}/unit{upiId ? ` · ${upiId}` : ""} · Tap to update readings
+            </p>
+          </div>
+          <ChevronDown
+            className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200 ${
+              showMeterSplit ? "rotate-180" : ""
+            }`}
+          />
+        </button>
+
+        {showMeterSplit && (
+        <CardContent className="border-t border-border/70 p-4 sm:p-5">
           {rooms.length === 0 ? (
             <p className="py-6 text-center text-xs text-muted-foreground">
               Add rooms first in Rooms &amp; Beds to calculate electricity meter
@@ -668,136 +759,42 @@ export function BillingView({
             </div>
           )}
         </CardContent>
+        )}
       </Card>
 
       {/* Tenant Monthly Invoices — Collapsible Room Dropdown Cards */}
       <Card>
-        <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <CardTitle>Monthly Rent &amp; UPI Invoice Ledger</CardTitle>
-            <CardDescription>
-              Tap any room to expand tenants · Guest meals ₹{guestPlateRate}
-              /plate
+        <CardHeader className="flex flex-row items-center justify-between gap-3 pb-3">
+          <div className="min-w-0">
+            <CardTitle>Monthly Rent Ledger</CardTitle>
+            <CardDescription className="mt-0.5 truncate">
+              Guest meals ₹{guestPlateRate}/plate
             </CardDescription>
           </div>
-          <div className="flex w-full flex-wrap gap-2 sm:w-auto">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                const sample =
-                  tenants.find((t) => t.billStatus !== "paid") || tenants[0];
-                const elec = sample ? getRoomShare(sample.roomId) : elecRate * 100;
-                const guest = sample ? sample.guestPlates * guestPlateRate : 0;
-                const rent = sample ? sample.monthlyRent : 8500;
-                const total = rent + elec + guest;
-                const upi = upiId || "owner@upi";
-                const upiLink = `upi://pay?pa=${encodeURIComponent(upi)}&pn=${encodeURIComponent(pgName)}&am=${total}&cu=INR`;
-                const origin =
-                  typeof window !== "undefined" ? window.location.origin : "";
-                const proofLink = `${origin}/pay`;
-                const msg = renderBillMessage(billMessageTemplate, {
-                  name: sample?.name || "Tenant",
-                  room: sample?.roomNumber || "A1",
-                  month: new Date().toLocaleDateString("en-IN", {
-                    month: "long",
-                    year: "numeric",
-                  }),
-                  rent,
-                  elec,
-                  guest,
-                  total,
-                  upiId: upi,
-                  upiLink,
-                  proofLink,
-                  dueDay: rentDueDay,
-                });
-                setSimulatePayload({
-                  mode: "bill",
-                  title: "Simulate Rent & Electricity Bill",
-                  message: msg,
-                  imageDataUrl: upiQrDataUrl || undefined,
-                  defaultPhone: sample?.phone || ownerPhone,
-                });
-              }}
-              className="flex-1 sm:flex-none"
-            >
-              <Play className="h-3.5 w-3.5 text-[var(--fy-mark)]" />
-              Simulate Bill
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                const sample =
-                  tenants.find((t) => t.billStatus === "paid") || tenants[0];
-                const elec = sample ? getRoomShare(sample.roomId) : elecRate * 100;
-                const guest = sample ? sample.guestPlates * guestPlateRate : 0;
-                const rent = sample ? sample.monthlyRent : 8500;
-                const total = rent + elec + guest;
-                const now = new Date();
-                const monthLabel = now.toLocaleDateString("en-IN", {
-                  month: "short",
-                  year: "numeric",
-                });
-                const paidAtDisplay = now.toLocaleString("en-IN", {
-                  day: "2-digit",
-                  month: "short",
-                  year: "numeric",
-                  hour: "2-digit",
-                  minute: "2-digit",
-                });
-                const receiptImg = generateFernlyReceiptPng({
-                  pgName,
-                  tenantName: sample?.name || "Rahul",
-                  roomNumber: sample?.roomNumber || "A1",
-                  bedLabel: sample?.bedLabel || "Bed A",
-                  monthLabel,
-                  rentAmount: rent,
-                  elecAmount: elec,
-                  guestAmount: guest,
-                  totalAmount: total,
-                  paidAtDisplay,
-                  receiptNo: `QB-${String(now.getTime()).slice(-6)}`,
-                });
-                setSimulatePayload({
-                  mode: "bill",
-                  title: "Simulate Fernly Paid Receipt",
-                  message: `✅ *Payment Receipt — ${pgName}*\n\nHi *${sample?.name || "Rahul"}*, we have received *₹${total.toLocaleString("en-IN")}* for *${monthLabel}* (Room ${sample?.roomNumber || "A1"}).\n\nThank you! 🙏`,
-                  imageDataUrl: receiptImg || undefined,
-                  imageLabel: "Attached: Official Rent Receipt",
-                  defaultPhone: sample?.phone || ownerPhone,
-                });
-              }}
-              className="flex-1 sm:flex-none"
-            >
-              <Receipt className="h-3.5 w-3.5 text-[var(--fy-mark)]" />
-              Simulate Receipt
-            </Button>
-            <Button
-              size="sm"
-              onClick={handleBulkSend}
-              disabled={tenants.length === 0}
-              className="flex-1 sm:flex-none"
-            >
-              {bulkSent ? (
-                <>
-                  <CheckCircle2 className="h-3.5 w-3.5" />
-                  Sent Pending Bills
-                </>
-              ) : (
-                <>
-                  <Send className="h-3.5 w-3.5" />
-                  Send All Pending on WhatsApp
-                </>
-              )}
-            </Button>
-          </div>
+          {unpaidTenants.length === 0 ? (
+            <Badge variant="emerald" className="shrink-0">
+              <CheckCircle2 className="mr-1 h-3.5 w-3.5" />
+              All Paid
+            </Badge>
+          ) : (
+            <Badge variant="amber" className="shrink-0">
+              {unpaidTenants.length} Pending
+            </Badge>
+          )}
         </CardHeader>
 
         <CardContent className="space-y-3.5">
+          {unpaidTenants.length > 0 && (
+            <SlideToConfirm
+              tone="emerald"
+              label={`Slide to Send All Bills (${unpaidTenants.length})`}
+              busyLabel="Sending Bills"
+              doneLabel="Bills Sent on WhatsApp"
+              resetAfter={2500}
+              icon={<Send className="size-5" strokeWidth={2.2} />}
+              onConfirm={handleBulkSend}
+            />
+          )}
           {tenants.length === 0 ? (
             <p className="py-6 text-center text-xs text-muted-foreground">
               No tenants yet. Add tenants in Rooms &amp; Beds to generate
@@ -816,7 +813,7 @@ export function BillingView({
                       : "text-muted-foreground hover:text-foreground"
                   }`}
                 >
-                  All Rooms ({rooms.filter((r) => tenants.some((t) => t.roomId === r.id)).length})
+                  All ({allRoomsWithTenants.length})
                 </button>
                 <button
                   type="button"
@@ -827,7 +824,7 @@ export function BillingView({
                       : "text-muted-foreground hover:text-foreground"
                   }`}
                 >
-                  Has Pending
+                  Pending ({pendingRoomsCount})
                 </button>
               </div>
 
@@ -842,17 +839,20 @@ export function BillingView({
                       (t) => t.roomId === room.id
                     );
                     const elecShare = getRoomShare(room.id);
-                    const pendingCount = roomTenants.filter(
+                    const unpaidInRoom = roomTenants.filter(
                       (t) => t.billStatus !== "paid"
-                    ).length;
-                    const roomTotal = roomTenants.reduce(
-                      (sum, t) =>
-                        sum +
-                        t.monthlyRent +
-                        elecShare +
-                        t.guestPlates * guestPlateRate,
+                    );
+                    const pendingCount = unpaidInRoom.length;
+                    const roomPendingAmount = unpaidInRoom.reduce(
+                      (sum, t) => sum + getTenantTotal(t),
                       0
                     );
+                    const roomTotal = roomTenants.reduce(
+                      (sum, t) => sum + getTenantTotal(t),
+                      0
+                    );
+                    const displayAmount =
+                      pendingCount > 0 ? roomPendingAmount : roomTotal;
                     const isExpanded = expandedRoomIds.has(room.id);
 
                     return (
@@ -882,7 +882,7 @@ export function BillingView({
 
                           <div className="flex shrink-0 items-center gap-2.5">
                             <span className="font-mono text-xs font-semibold text-foreground">
-                              ₹{roomTotal.toLocaleString("en-IN")}
+                              ₹{displayAmount.toLocaleString("en-IN")}
                             </span>
                             <ChevronDown
                               className={`h-4 w-4 text-muted-foreground transition-transform duration-200 ${
@@ -906,8 +906,12 @@ export function BillingView({
                                 {roomTenants.map((tenant) => {
                                   const guestCost =
                                     tenant.guestPlates * guestPlateRate;
+                                  const lateFee = getTenantLateFee(tenant);
                                   const total =
-                                    tenant.monthlyRent + elecShare + guestCost;
+                                    tenant.monthlyRent +
+                                    elecShare +
+                                    guestCost +
+                                    lateFee;
 
                                   return (
                                     <div
@@ -951,6 +955,9 @@ export function BillingView({
                                           {guestCost > 0
                                             ? ` · Guest ₹${guestCost}`
                                             : ""}
+                                          {lateFee > 0
+                                            ? ` · Late ₹${lateFee.toLocaleString("en-IN")}`
+                                            : ""}
                                         </p>
                                       </div>
 
@@ -959,42 +966,60 @@ export function BillingView({
                                           ₹{total.toLocaleString("en-IN")}
                                         </span>
 
-                                        <div
-                                          className={`grid w-full gap-2 sm:flex sm:w-auto ${
-                                            tenant.billStatus !== "paid"
-                                              ? "grid-cols-2"
-                                              : "grid-cols-1"
-                                          }`}
-                                        >
-                                          <Button
-                                            size="sm"
-                                            variant={
-                                              tenant.billStatus === "paid"
-                                                ? "secondary"
-                                                : "outline"
-                                            }
-                                            onClick={() =>
-                                              onTogglePaid(tenant.id)
-                                            }
-                                            className="h-9 w-full px-3 text-xs sm:h-8 sm:w-auto"
-                                          >
-                                            {tenant.billStatus === "paid"
-                                              ? "Undo Paid"
-                                              : "Mark Paid"}
-                                          </Button>
-                                          {tenant.billStatus !== "paid" && (
-                                            <Button
-                                              size="sm"
-                                              onClick={() =>
-                                                onSendBill(tenant.id)
-                                              }
-                                              className="h-9 w-full px-3 text-xs sm:h-8 sm:w-auto"
-                                            >
-                                              <Send className="h-3 w-3" />
-                                              {tenant.billStatus === "sent"
-                                                ? "Resend"
-                                                : "Send UPI"}
-                                            </Button>
+                                        <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto">
+                                          {tenant.billStatus === "paid" ? (
+                                            <>
+                                              <Button
+                                                size="sm"
+                                                variant="outline"
+                                                onClick={() =>
+                                                  setUndoConfirmTenant(tenant)
+                                                }
+                                                className="h-9 w-full px-3 text-xs sm:h-8 sm:w-auto"
+                                              >
+                                                Undo
+                                              </Button>
+                                              <Button
+                                                size="sm"
+                                                onClick={() =>
+                                                  handleDownloadReceipt(
+                                                    tenant,
+                                                    elecShare,
+                                                    guestCost,
+                                                    total
+                                                  )
+                                                }
+                                                className="h-9 w-full px-3 text-xs sm:h-8 sm:w-auto"
+                                              >
+                                                <Receipt className="h-3.5 w-3.5" />
+                                                Rent Receipt
+                                              </Button>
+                                            </>
+                                          ) : (
+                                            <>
+                                              <Button
+                                                size="sm"
+                                                variant="outline"
+                                                onClick={() =>
+                                                  onTogglePaid(tenant.id)
+                                                }
+                                                className="h-9 w-full px-3 text-xs sm:h-8 sm:w-auto"
+                                              >
+                                                Mark Paid
+                                              </Button>
+                                              <Button
+                                                size="sm"
+                                                onClick={() =>
+                                                  onSendBill(tenant.id)
+                                                }
+                                                className="h-9 w-full px-3 text-xs sm:h-8 sm:w-auto"
+                                              >
+                                                <Send className="h-3 w-3" />
+                                                {tenant.billStatus === "sent"
+                                                  ? "Resend"
+                                                  : "Send UPI"}
+                                              </Button>
+                                            </>
                                           )}
                                         </div>
                                       </div>
@@ -1017,11 +1042,55 @@ export function BillingView({
         </>
       )}
 
-      <WaSimulateModal
-        open={Boolean(simulatePayload)}
-        onClose={() => setSimulatePayload(null)}
-        payload={simulatePayload}
-      />
+      {/* Undo Paid Confirmation Modal */}
+      <AnimatePresence>
+        {undoConfirmTenant && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 grid place-items-center bg-slate-950/45 p-4 backdrop-blur-[2px]"
+          >
+            <motion.div
+              initial={{ opacity: 0, y: 12, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 8, scale: 0.98 }}
+              className="w-full max-w-sm rounded-[22px] bg-card p-5 shadow-[var(--fy-pop)]"
+            >
+              <h3 className="text-base font-semibold text-foreground">
+                Mark as Unpaid?
+              </h3>
+              <p className="mt-1.5 text-xs text-muted-foreground">
+                Are you sure you want to undo the paid status for{" "}
+                <span className="font-semibold text-foreground">
+                  {undoConfirmTenant.name}
+                </span>{" "}
+                (Room {undoConfirmTenant.roomNumber})?
+              </p>
+              <div className="mt-5 grid grid-cols-2 gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setUndoConfirmTenant(null)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => {
+                    onTogglePaid(undoConfirmTenant.id);
+                    setUndoConfirmTenant(null);
+                  }}
+                >
+                  Yes, Undo
+                </Button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

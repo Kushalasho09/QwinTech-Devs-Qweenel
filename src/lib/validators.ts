@@ -23,7 +23,7 @@ export function validateIndianMobile(
 ): string | null {
   const digits = phone.replace(/\D/g, "");
   const local =
-    digits.startsWith("91") && digits.length > 2
+    digits.startsWith("91") && digits.length > 10
       ? digits.slice(2)
       : digits;
 

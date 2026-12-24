@@ -1,26 +1,31 @@
+import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { readDb, writeDb } from "@/lib/db";
 
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
-  const pgId = searchParams.get("pgId") || "";
+  const pgId = (searchParams.get("pgId") || "").trim();
+  if (!pgId) {
+    return NextResponse.json({ error: "pgId is required" }, { status: 400 });
+  }
   const db = readDb();
-  const pg =
-    (pgId ? db.pgClients.find((c) => c.id === pgId) : undefined) ||
-    db.pgClients[0];
+  const pg = db.pgClients.find((c) => c.id === pgId);
   if (!pg) {
     return NextResponse.json({ error: "PG not found" }, { status: 404 });
   }
   return NextResponse.json({
     pgId: pg.id,
     pgName: pg.name,
-    rooms: db.rooms.map((r) => r.number),
-    tenants: db.tenants.map((t) => ({
-      id: t.id,
-      name: t.name,
-      phone: t.phone,
-      roomNumber: t.roomNumber,
-    })),
+    rooms: db.rooms
+      .filter((r) => !r.pgId || r.pgId === pg.id)
+      .map((r) => r.number),
+    tenants: db.tenants
+      .filter((t) => !t.pgId || t.pgId === pg.id)
+      .map((t) => ({
+        id: t.id,
+        name: t.name,
+        roomNumber: t.roomNumber,
+      })),
   });
 }
 
@@ -37,9 +42,10 @@ export async function POST(req: Request) {
     };
 
     const db = readDb();
-    const pg =
-      (body.pgId ? db.pgClients.find((c) => c.id === body.pgId) : undefined) ||
-      db.pgClients[0];
+    const requestedPgId = String(body.pgId || "").trim();
+    const pg = requestedPgId
+      ? db.pgClients.find((c) => c.id === requestedPgId)
+      : undefined;
     if (!pg) {
       return NextResponse.json({ error: "PG not found" }, { status: 404 });
     }
@@ -69,6 +75,7 @@ export async function POST(req: Request) {
       photoDataUrl: String(body.photoDataUrl || "").trim() || undefined,
       status: "open" as const,
       createdAt: new Date().toISOString(),
+      staffTaskToken: crypto.randomBytes(16).toString("hex"),
     };
 
     db.complaints.unshift(record);

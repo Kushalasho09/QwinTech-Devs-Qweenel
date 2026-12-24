@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { useParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import {
   AlertCircle,
   CheckCircle2,
@@ -16,7 +16,9 @@ import type { ComplaintRecord } from "@/lib/db";
 
 function StaffTaskContent() {
   const params = useParams<{ complaintId: string }>();
+  const searchParams = useSearchParams();
   const complaintId = params?.complaintId || "";
+  const taskToken = searchParams.get("token") || "";
 
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
@@ -36,7 +38,7 @@ function StaffTaskContent() {
     (async () => {
       try {
         const res = await fetch(
-          `/api/staff-task/${encodeURIComponent(complaintId)}`,
+          `/api/staff-task/${encodeURIComponent(complaintId)}${taskToken ? `?token=${encodeURIComponent(taskToken)}` : ""}`,
           { cache: "no-store" }
         );
         const data = await res.json();
@@ -86,7 +88,7 @@ function StaffTaskContent() {
     setError(null);
     try {
       const res = await fetch(
-        `/api/staff-task/${encodeURIComponent(complaintId)}`,
+        `/api/staff-task/${encodeURIComponent(complaintId)}${taskToken ? `?token=${encodeURIComponent(taskToken)}` : ""}`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },

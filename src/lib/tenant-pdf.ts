@@ -45,6 +45,14 @@ function formatRuleItem(rule: string, idx: number, rentDueDay: number): string {
   `;
 }
 
+function safeImageSrc(raw?: string): string | null {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed || !/^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(trimmed)) {
+    return null;
+  }
+  return escapeHtml(trimmed);
+}
+
 export function printTenantRegistrationPdf(
   tenant: Tenant,
   pgName: string,
@@ -53,8 +61,9 @@ export function printTenantRegistrationPdf(
   const win = window.open("", "_blank", "width=920,height=1050");
   if (!win) return;
 
-  const sigImg = tenant.signatureDataUrl
-    ? `<img src="${tenant.signatureDataUrl}" alt="Tenant Signature" class="sig-img" />`
+  const safeTenantSig = safeImageSrc(tenant.signatureDataUrl);
+  const sigImg = safeTenantSig
+    ? `<img src="${safeTenantSig}" alt="Tenant Signature" class="sig-img" />`
     : `<span class="sig-empty">Signature pending</span>`;
 
   const rulesPage1 = PG_RULES.slice(0, 12)
@@ -585,20 +594,24 @@ export function printPoliceVerificationPdf(
     year: "numeric",
   });
 
-  const sigImg = tenant.signatureDataUrl
-    ? `<img src="${tenant.signatureDataUrl}" alt="Tenant Signature" style="max-height:70px;max-width:220px;object-fit:contain;" />`
+  const safeSig = safeImageSrc(tenant.signatureDataUrl);
+  const sigImg = safeSig
+    ? `<img src="${safeSig}" alt="Tenant Signature" style="max-height:70px;max-width:220px;object-fit:contain;" />`
     : `<span style="color:#6c756f;font-style:italic;font-size:12px;">Not signed yet</span>`;
 
-  const ownerSigImg = pgOwnerSignature
-    ? `<img src="${pgOwnerSignature}" alt="Owner Signature" style="max-height:70px;max-width:220px;object-fit:contain;" />`
+  const safeOwnerSig = safeImageSrc(pgOwnerSignature);
+  const ownerSigImg = safeOwnerSig
+    ? `<img src="${safeOwnerSig}" alt="Owner Signature" style="max-height:70px;max-width:220px;object-fit:contain;" />`
     : `<span style="color:#6c756f;font-style:italic;font-size:11px;">Add signature in PG Profile</span>`;
 
-  const passportHtml = tenant.photoDataUrl
-    ? `<img src="${tenant.photoDataUrl}" alt="Tenant Photo" style="width:78px;height:94px;object-fit:cover;border-radius:8px;border:1.5px solid #059669;" />`
+  const safePassport = safeImageSrc(tenant.photoDataUrl);
+  const passportHtml = safePassport
+    ? `<img src="${safePassport}" alt="Tenant Photo" style="width:78px;height:94px;object-fit:cover;border-radius:8px;border:1.5px solid #059669;" />`
     : `<div style="width:78px;height:94px;border-radius:8px;border:1px dashed #b9c4bd;display:flex;align-items:center;justify-content:center;font-size:10px;color:#6c756f;text-align:center;padding:4px;">Passport Photo</div>`;
 
-  const aadharPhotoHtml = tenant.aadharPhotoDataUrl
-    ? `<div class="section"><div class="section-title">3. Attached Identity Document (Aadhaar / ID)</div><div style="border:1px solid #e3e7e4;border-radius:10px;padding:10px;background:#fafbfa;text-align:center;"><img src="${tenant.aadharPhotoDataUrl}" alt="Aadhaar Photo" style="max-height:200px;max-width:100%;object-fit:contain;border-radius:6px;" /></div></div>`
+  const safeAadhar = safeImageSrc(tenant.aadharPhotoDataUrl);
+  const aadharPhotoHtml = safeAadhar
+    ? `<div class="section"><div class="section-title">3. Attached Identity Document (Aadhaar / ID)</div><div style="border:1px solid #e3e7e4;border-radius:10px;padding:10px;background:#fafbfa;text-align:center;"><img src="${safeAadhar}" alt="Aadhaar Photo" style="max-height:200px;max-width:100%;object-fit:contain;border-radius:6px;" /></div></div>`
     : "";
 
   const statusLabel =

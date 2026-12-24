@@ -2,11 +2,8 @@
 
 import * as React from "react";
 import {
-  Check,
   CheckCircle2,
   Clock,
-  Copy,
-  Link2,
   MessageSquareWarning,
   Send,
   Trash2,
@@ -57,8 +54,6 @@ export function ComplaintsView({
   const [filter, setFilter] = React.useState<
     "all" | "open" | "in_progress" | "staff_responses" | "resolved"
   >("all");
-  const [copiedLink, setCopiedLink] = React.useState(false);
-  const [copiedBio, setCopiedBio] = React.useState(false);
   const [previewPhoto, setPreviewPhoto] = React.useState<string | null>(null);
   const [toastMsg, setToastMsg] = React.useState<string | null>(null);
 
@@ -75,11 +70,6 @@ export function ComplaintsView({
     () => staff.filter((s) => s.active),
     [staff]
   );
-
-  const complaintUrl =
-    typeof window !== "undefined"
-      ? `${window.location.origin}/complaint/${pgId}`
-      : `/complaint/${pgId}`;
 
   const pgComplaints = React.useMemo(
     () =>
@@ -132,6 +122,7 @@ export function ComplaintsView({
           phone,
           message,
           imageDataUrl,
+          ...(pgId ? { scope: pgId } : {}),
         }),
       });
       return res.ok;
@@ -168,7 +159,7 @@ export function ComplaintsView({
     // 2. Notify Assigned Staff with original photo + task form link
     let staffNotified = false;
     if (chosenStaff) {
-      const taskUrl = `${window.location.origin}/staff-task/${assignTarget.id}`;
+      const taskUrl = `${window.location.origin}/staff-task/${assignTarget.id}${assignTarget.staffTaskToken ? `?token=${encodeURIComponent(assignTarget.staffTaskToken)}` : ""}`;
       const staffMsg = [
         `*New Task Assigned — ${pgName}*`,
         `Room: *${assignTarget.roomNumber}* | Category: ${assignTarget.category}`,
@@ -234,22 +225,21 @@ export function ComplaintsView({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+      <div className="flex items-start justify-between gap-3">
         <div>
           <h1 className="text-[28px] font-semibold leading-[1.1] tracking-[-0.035em] sm:text-[34px]">
             Tenant Complaints
           </h1>
-          <p className="mt-1.5 text-[14px] text-muted-foreground sm:text-[15px]">
-            Share your complaint link, assign staff, review completion photos,
-            and notify tenants on WhatsApp.
+          <p className="mt-1 text-[13px] text-muted-foreground sm:text-[15px]">
+            Assign staff, review photos, and notify tenants on WhatsApp.
           </p>
         </div>
 
         <Badge
           variant={openCount > 0 ? "amber" : "emerald"}
-          className="w-fit whitespace-nowrap"
+          className="mt-1 shrink-0 whitespace-nowrap"
         >
-          {openCount} Open Issue{openCount === 1 ? "" : "s"}
+          {openCount} Open
         </Badge>
       </div>
 
@@ -259,80 +249,8 @@ export function ComplaintsView({
         </div>
       )}
 
-      {/* Complaint Portal Link Generator */}
-      <Card>
-        <CardHeader className="pb-3">
-          <div className="flex items-center gap-2">
-            <Link2 className="h-4 w-4 shrink-0 text-[var(--fy-mark)]" />
-            <CardTitle className="text-base">
-              Complaint Link for {pgName}
-            </CardTitle>
-          </div>
-          <CardDescription>
-            Paste this link in your PG WhatsApp Group description/bio or send it
-            to any tenant.
-          </CardDescription>
-        </CardHeader>
-
-        <CardContent className="space-y-3">
-          <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
-            <div className="min-w-0 flex-1 truncate rounded-xl border border-border bg-muted/50 px-3.5 py-2 font-mono text-xs text-foreground">
-              {complaintUrl}
-            </div>
-            <div className="grid grid-cols-2 gap-2 sm:flex sm:shrink-0">
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => {
-                  navigator.clipboard?.writeText(complaintUrl);
-                  setCopiedLink(true);
-                  setTimeout(() => setCopiedLink(false), 2000);
-                }}
-                className="w-full justify-center sm:w-auto"
-              >
-                {copiedLink ? (
-                  <>
-                    <Check className="h-3.5 w-3.5 shrink-0" />
-                    Copied!
-                  </>
-                ) : (
-                  <>
-                    <Copy className="h-3.5 w-3.5 shrink-0" />
-                    Copy Link
-                  </>
-                )}
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  const text = `Facing any issue in ${pgName}? Submit your complaint here:\n${complaintUrl}`;
-                  navigator.clipboard?.writeText(text);
-                  setCopiedBio(true);
-                  setTimeout(() => setCopiedBio(false), 2000);
-                }}
-                className="w-full justify-center sm:w-auto"
-              >
-                {copiedBio ? (
-                  <>
-                    <Check className="h-3.5 w-3.5 shrink-0 text-[var(--fy-mark)]" />
-                    Bio Copied!
-                  </>
-                ) : (
-                  <>
-                    <Copy className="h-3.5 w-3.5 shrink-0" />
-                    Copy Bio Text
-                  </>
-                )}
-              </Button>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Filter Pills — Clean Mobile 2-col Grid, Desktop Inline */}
-      <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+      {/* Filter Pills — Single Clean Scrollable Row */}
+      <div className="-mx-1 flex items-center gap-1.5 overflow-x-auto px-1 pb-1">
         {(
           [
             { id: "all", label: `All (${pgComplaints.length})` },
@@ -346,7 +264,7 @@ export function ComplaintsView({
                   },
                   {
                     id: "staff_responses" as const,
-                    label: `Staff Responses (${staffResponsesCount})`,
+                    label: `Staff (${staffResponsesCount})`,
                   },
                 ]),
             { id: "resolved", label: `Resolved (${resolvedCount})` },
@@ -356,7 +274,7 @@ export function ComplaintsView({
             key={tab.id}
             type="button"
             onClick={() => setFilter(tab.id)}
-            className={`cursor-pointer whitespace-nowrap rounded-full px-3.5 py-2 text-center text-xs font-semibold transition-all ${
+            className={`shrink-0 cursor-pointer whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all ${
               filter === tab.id
                 ? "fy-primary"
                 : "bg-card text-muted-foreground shadow-[var(--fy-shadow)] hover:text-foreground"

@@ -582,7 +582,7 @@ export default function WelcomeShowcasePage() {
     const url = `${window.location.origin}/onboard`;
     setOnboardLink(url);
 
-    fetch("/api/store", { cache: "no-store" })
+    fetch("/api/store?public=1", { cache: "no-store" })
       .then((r) => r.json())
       .then((db) => {
         if (Array.isArray(db?.plans) && db.plans.length > 0) {
@@ -594,7 +594,7 @@ export default function WelcomeShowcasePage() {
 
   return (
     <div
-      className="min-h-dvh bg-white text-[#131a15] antialiased"
+      className="min-h-dvh overflow-x-clip bg-white text-[#131a15] antialiased"
       style={{
         fontFamily:
           "var(--font-jakarta), 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif",
@@ -847,7 +847,7 @@ export default function WelcomeShowcasePage() {
                     />
                   )}
                   <div className="relative">
-                    <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-start justify-between gap-2 lg:min-h-[64px]">
                       <div className="min-w-0">
                         <h3 className="text-lg font-bold tracking-[-0.015em] text-[#131a15]">
                           {plan.name}
@@ -876,7 +876,9 @@ export default function WelcomeShowcasePage() {
                           ₹{plan.priceMonthly}
                         </span>
                         <span className="text-xs font-medium text-[#646d67]">
-                          /mo
+                          {plan.isTrial && plan.durationDays
+                            ? `/${plan.durationDays} days`
+                            : "/mo"}
                         </span>
                       </div>
                       <p className="mt-0.5 text-xs text-[#646d67]">
@@ -926,7 +928,7 @@ export default function WelcomeShowcasePage() {
               }}
             />
             <div className="relative grid items-center gap-6 lg:grid-cols-12 lg:gap-10">
-              <div className="space-y-4 lg:col-span-8">
+              <div className="min-w-0 space-y-4 lg:col-span-8">
                 <h2 className="text-[26px] font-bold leading-[1.1] tracking-[-0.035em] text-[#131a15] sm:text-[34px]">
                   Scan QR to Register Your PG Profile Now
                 </h2>
@@ -953,7 +955,7 @@ export default function WelcomeShowcasePage() {
                 </div>
               </div>
 
-              <div className="flex flex-col items-center justify-center rounded-2xl border border-[#059669]/15 bg-[#f7faf8] p-4 text-[#131a15] lg:col-span-4">
+              <div className="flex min-w-0 flex-col items-center justify-center overflow-hidden rounded-2xl border border-[#059669]/15 bg-[#f7faf8] p-4 text-[#131a15] lg:col-span-4">
                 <QrReveal value={onboardLink} label={onboardLink} />
               </div>
             </div>

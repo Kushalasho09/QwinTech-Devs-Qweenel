@@ -38,25 +38,20 @@ export function PwaInstallPrompt({
     const ua = window.navigator.userAgent;
     const ios = /iPad|iPhone|iPod/.test(ua) && !("MSStream" in window);
     const android = /Android/i.test(ua);
+    if (!ios && !android) return;
     setIsIos(ios);
 
     const onBeforeInstall = (e: Event) => {
       e.preventDefault();
       setDeferredPrompt(e as BeforeInstallPromptEvent);
-      if (triggerOnApproval) setVisible(true);
+      setVisible(true);
     };
 
     window.addEventListener("beforeinstallprompt", onBeforeInstall);
 
-    if (triggerOnApproval || ios || android) {
-      const timer = setTimeout(() => setVisible(true), 600);
-      return () => {
-        clearTimeout(timer);
-        window.removeEventListener("beforeinstallprompt", onBeforeInstall);
-      };
-    }
-
+    const timer = setTimeout(() => setVisible(true), 600);
     return () => {
+      clearTimeout(timer);
       window.removeEventListener("beforeinstallprompt", onBeforeInstall);
     };
   }, [triggerOnApproval]);

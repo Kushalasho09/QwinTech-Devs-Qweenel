@@ -58,9 +58,9 @@ export default function LoginPage() {
         router.push("/qwintech-admin");
         return;
       }
-      if (adminRes.status === 401) {
+      if (adminRes.status === 429) {
         const adminData = await adminRes.json();
-        setAuthError(adminData.error || "Incorrect admin login code.");
+        setAuthError(adminData.error || "Too many login attempts. Try again later.");
         setLoading(false);
         return;
       }
@@ -198,7 +198,7 @@ export default function LoginPage() {
           </div>
 
           {/* Footer */}
-          <QwintechFooter />
+          <QwintechFooter compact />
         </motion.div>
 
         {/* Right Floating Swirl Panel (Desktop Showcase — Fernly Swirl Style) */}

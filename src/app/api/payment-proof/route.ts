@@ -2,8 +2,45 @@ import fs from "node:fs";
 import path from "node:path";
 import { NextRequest, NextResponse } from "next/server";
 import { readDb, writeDb, type PaymentProof } from "@/lib/db";
+import {
+  verifyAdminSessionToken,
+  verifyOwnerSessionToken,
+} from "@/lib/session";
 
 const PROOFS_DIR = path.join(process.cwd(), "data", "proofs");
+const OWNER_COOKIE = "qwinbot_owner_session";
+const ADMIN_COOKIE = "qwinbot_admin_session";
+
+function normalize10(phone: string): string {
+  const digits = phone.replace(/\D/g, "");
+  return digits.length >= 10 ? digits.slice(-10) : digits;
+}
+
+function getAuthContext(req: NextRequest) {
+  const isAdmin = verifyAdminSessionToken(req.cookies.get(ADMIN_COOKIE)?.value);
+  const ownerPhone = verifyOwnerSessionToken(
+    req.cookies.get(OWNER_COOKIE)?.value
+  );
+  return { isAdmin, ownerPhone };
+}
+
+function ownerOwnsTenant(
+  db: ReturnType<typeof readDb>,
+  ownerPhone: string,
+  tenantId: string
+): boolean {
+  const tenant = db.tenants.find((t) => t.id === tenantId);
+  if (!tenant) return false;
+  const ownedPgIds = new Set(
+    db.pgClients
+      .filter((c) => normalize10(c.ownerPhone) === ownerPhone)
+      .map((c) => c.id)
+  );
+  if (tenant.pgId) {
+    return ownedPgIds.has(tenant.pgId);
+  }
+  return ownedPgIds.size > 0;
+}
 
 function ensureProofsDir() {
   if (!fs.existsSync(PROOFS_DIR)) {
@@ -27,7 +64,10 @@ function deleteProofFile(fileName: string | undefined) {
 function computeTenantBill(db: ReturnType<typeof readDb>, tenantId: string) {
   const tenant = db.tenants.find((t) => t.id === tenantId);
   if (!tenant) return null;
-  const pg = db.pgClients[0];
+  const pg =
+    (tenant.pgId
+      ? db.pgClients.find((c) => c.id === tenant.pgId)
+      : undefined) || db.pgClients[0];
   const elecRate = pg?.profile?.elecRate ?? 8;
   const guestPlateRate = pg?.profile?.guestPlateRate ?? 80;
   const room = db.rooms.find((r) => r.id === tenant.roomId);
@@ -57,7 +97,20 @@ function computeTenantBill(db: ReturnType<typeof readDb>, tenantId: string) {
 export async function GET(req: NextRequest) {
   const file = req.nextUrl.searchParams.get("file");
   if (file) {
+    const { isAdmin, ownerPhone } = getAuthContext(req);
+    if (!isAdmin && !ownerPhone) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
     const safeName = path.basename(file);
+    const db = readDb();
+    if (!isAdmin && ownerPhone) {
+      const proof = db.paymentProofs.find(
+        (p) => path.basename(p.fileName || "") === safeName
+      );
+      if (proof && !ownerOwnsTenant(db, ownerPhone, proof.tenantId)) {
+        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      }
+    }
     const fullPath = path.join(PROOFS_DIR, safeName);
     if (!fs.existsSync(fullPath)) {
       return NextResponse.json({ error: "Screenshot not found" }, { status: 404 });
@@ -81,9 +134,21 @@ export async function GET(req: NextRequest) {
 
   const listMode = req.nextUrl.searchParams.get("list");
   if (listMode === "1") {
+    const { isAdmin, ownerPhone } = getAuthContext(req);
+    if (!isAdmin && !ownerPhone) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
     const db = readDb();
-    const pg = db.pgClients[0];
-    const tenants = db.tenants.map((t) => {
+    const ownedPgs = isAdmin
+      ? db.pgClients
+      : db.pgClients.filter((c) => normalize10(c.ownerPhone) === ownerPhone);
+    const ownedPgIds = new Set(ownedPgs.map((c) => c.id));
+    const pg = ownedPgs[0];
+    const scopedTenants = isAdmin
+      ? db.tenants
+      : db.tenants.filter((t) => !t.pgId || ownedPgIds.has(t.pgId));
+
+    const tenants = scopedTenants.map((t) => {
       const info = computeTenantBill(db, t.id);
       const existingProof = db.paymentProofs.find((p) => p.tenantId === t.id);
       return {
@@ -104,7 +169,10 @@ export async function GET(req: NextRequest) {
       pgName: pg?.name || "Qweenel PG",
       upiId: pg?.profile?.upiId || "",
       upiQrDataUrl: pg?.profile?.upiQrDataUrl || "",
-      rooms: db.rooms.map((r) => ({ id: r.id, number: r.number })),
+      rooms: (isAdmin
+        ? db.rooms
+        : db.rooms.filter((r) => !r.pgId || ownedPgIds.has(r.pgId))
+      ).map((r) => ({ id: r.id, number: r.number })),
       tenants,
     });
   }
@@ -132,7 +200,9 @@ export async function GET(req: NextRequest) {
     elec: info.elec,
     guest: info.guest,
     total: info.total,
-    existingProof: existingProof || null,
+    existingProof: existingProof
+      ? { id: existingProof.id, uploadedAt: existingProof.uploadedAt }
+      : null,
   });
 }
 
@@ -160,12 +230,67 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const MAX_PROOF_BYTES = 5 * 1024 * 1024;
+    if (match[2].length > Math.ceil((MAX_PROOF_BYTES * 4) / 3) + 16) {
+      return NextResponse.json(
+        { ok: false, error: "Screenshot must be under 5 MB." },
+        { status: 413 }
+      );
+    }
+
+    const imageBuffer = Buffer.from(match[2], "base64");
+    if (imageBuffer.length === 0 || imageBuffer.length > MAX_PROOF_BYTES) {
+      return NextResponse.json(
+        { ok: false, error: "Screenshot must be a non-empty image under 5 MB." },
+        { status: 413 }
+      );
+    }
+
+    const ext = match[1].toLowerCase() === "jpeg" ? "jpg" : match[1].toLowerCase();
+    const isPng =
+      imageBuffer.length >= 8 &&
+      imageBuffer[0] === 0x89 &&
+      imageBuffer[1] === 0x50 &&
+      imageBuffer[2] === 0x4e &&
+      imageBuffer[3] === 0x47 &&
+      imageBuffer[4] === 0x0d &&
+      imageBuffer[5] === 0x0a &&
+      imageBuffer[6] === 0x1a &&
+      imageBuffer[7] === 0x0a;
+    const isJpg =
+      imageBuffer.length >= 3 &&
+      imageBuffer[0] === 0xff &&
+      imageBuffer[1] === 0xd8 &&
+      imageBuffer[2] === 0xff;
+    const isWebp =
+      imageBuffer.length >= 12 &&
+      imageBuffer.subarray(0, 4).toString("ascii") === "RIFF" &&
+      imageBuffer.subarray(8, 12).toString("ascii") === "WEBP";
+
+    const magicMatches =
+      (ext === "png" && isPng) ||
+      (ext === "jpg" && isJpg) ||
+      (ext === "webp" && isWebp);
+
+    if (!magicMatches) {
+      return NextResponse.json(
+        { ok: false, error: "File contents do not match a valid PNG, JPG, or WebP image." },
+        { status: 400 }
+      );
+    }
+
     const db = readDb();
     const info = computeTenantBill(db, tenantId);
     if (!info) {
       return NextResponse.json(
         { ok: false, error: "Tenant not found." },
         { status: 404 }
+      );
+    }
+    if (info.tenant.billStatus === "paid") {
+      return NextResponse.json(
+        { ok: false, error: "This bill is already marked as paid." },
+        { status: 409 }
       );
     }
 
@@ -176,12 +301,8 @@ export async function POST(req: NextRequest) {
     oldProofs.forEach((p) => deleteProofFile(p.fileName));
     db.paymentProofs = db.paymentProofs.filter((p) => p.tenantId !== tenantId);
 
-    const ext = match[1].toLowerCase() === "jpeg" ? "jpg" : match[1].toLowerCase();
     const fileName = `proof_${tenantId}_${Date.now()}.${ext}`;
-    fs.writeFileSync(
-      path.join(PROOFS_DIR, fileName),
-      Buffer.from(match[2], "base64")
-    );
+    fs.writeFileSync(path.join(PROOFS_DIR, fileName), imageBuffer);
 
     const proof: PaymentProof = {
       id: `pf${Date.now()}`,
@@ -214,6 +335,14 @@ export async function POST(req: NextRequest) {
 
 export async function PATCH(req: NextRequest) {
   try {
+    const { isAdmin, ownerPhone } = getAuthContext(req);
+    if (!isAdmin && !ownerPhone) {
+      return NextResponse.json(
+        { ok: false, error: "Authentication required." },
+        { status: 401 }
+      );
+    }
+
     const body = await req.json();
     const proofId = String(body?.proofId || "").trim();
     const decision = body?.decision === "reject" ? "reject" : "approve";
@@ -227,10 +356,18 @@ export async function PATCH(req: NextRequest) {
       );
     }
 
+    if (!isAdmin && ownerPhone && !ownerOwnsTenant(db, ownerPhone, proof.tenantId)) {
+      return NextResponse.json(
+        { ok: false, error: "Forbidden for this PG." },
+        { status: 403 }
+      );
+    }
+
     // Immediately delete screenshot from server disk to save storage!
     deleteProofFile(proof.fileName);
     db.paymentProofs = db.paymentProofs.filter((p) => p.id !== proofId);
 
+    let paymentRecord = null;
     if (decision === "approve") {
       const info = computeTenantBill(db, proof.tenantId);
       db.tenants = db.tenants.map((t) =>
@@ -238,7 +375,7 @@ export async function PATCH(req: NextRequest) {
       );
       if (info) {
         const now = new Date();
-        db.paymentHistory.unshift({
+        paymentRecord = {
           id: `pay${Date.now()}`,
           tenantId: info.tenant.id,
           tenantName: info.tenant.name,
@@ -258,12 +395,19 @@ export async function PATCH(req: NextRequest) {
             hour: "2-digit",
             minute: "2-digit",
           }),
-        });
+        };
+        db.paymentHistory.unshift(paymentRecord);
       }
     }
 
     writeDb(db);
-    return NextResponse.json({ ok: true, db });
+    return NextResponse.json({
+      ok: true,
+      proofId,
+      decision,
+      tenantId: proof.tenantId,
+      paymentRecord,
+    });
   } catch {
     return NextResponse.json(
       { ok: false, error: "Failed to process payment proof." },

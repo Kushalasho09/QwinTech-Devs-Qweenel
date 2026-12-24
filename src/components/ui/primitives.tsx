@@ -159,7 +159,7 @@ export function Select({
     <div className="relative w-full">
       <select
         className={cn(
-          "flex h-11 w-full appearance-none rounded-xl border-[1.5px] border-border bg-muted pr-10 pl-3.5 text-[14.5px] text-foreground outline-none transition-[border-color,box-shadow] focus-visible:border-[var(--fy-600)] focus-visible:shadow-[0_0_0_3px_color-mix(in_srgb,var(--fy-600)_20%,transparent)] disabled:opacity-50",
+          "flex h-11 w-full appearance-none [-webkit-appearance:none] bg-none rounded-xl border-[1.5px] border-border bg-muted py-0 pr-10 pl-3.5 text-[14.5px] leading-normal text-foreground outline-none transition-[border-color,box-shadow] focus-visible:border-[var(--fy-600)] focus-visible:shadow-[0_0_0_3px_color-mix(in_srgb,var(--fy-600)_20%,transparent)] disabled:opacity-50",
           className
         )}
         {...props}

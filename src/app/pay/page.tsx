@@ -60,10 +60,17 @@ export default function UniversalPayPage() {
         });
         const data = await res.json();
         if (!active) return;
+        if (!res.ok) {
+          setError(data?.error || "Please open your personalized PG payment link.");
+          return;
+        }
         setPgName(data.pgName || "Qweenel PG");
         setUpiId(data.upiId || "");
         setUpiQrDataUrl(data.upiQrDataUrl || "");
-        const roomList: RoomOption[] = data.rooms || [];
+        const rawRooms: RoomOption[] = data.rooms || [];
+        const roomList: RoomOption[] = Array.from(
+          new Map(rawRooms.map((r) => [r.number, r])).values()
+        );
         const tenantList: TenantBillItem[] = data.tenants || [];
         setRooms(roomList);
         setTenants(tenantList);

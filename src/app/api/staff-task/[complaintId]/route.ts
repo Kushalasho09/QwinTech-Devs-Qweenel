@@ -1,8 +1,55 @@
-import { NextResponse } from "next/server";
+import crypto from "node:crypto";
+import { NextRequest, NextResponse } from "next/server";
 import { readDb, writeDb } from "@/lib/db";
+import {
+  verifyAdminSessionToken,
+  verifyOwnerSessionToken,
+} from "@/lib/session";
+
+function normalize10(phone: string): string {
+  const digits = phone.replace(/\D/g, "");
+  return digits.length >= 10 ? digits.slice(-10) : digits;
+}
+
+function isAuthorizedForTask(
+  req: NextRequest,
+  db: ReturnType<typeof readDb>,
+  complaint: ReturnType<typeof readDb>["complaints"][number]
+): boolean {
+  const isAdmin = verifyAdminSessionToken(
+    req.cookies.get("qwinbot_admin_session")?.value
+  );
+  if (isAdmin) return true;
+
+  const ownerPhone = verifyOwnerSessionToken(
+    req.cookies.get("qwinbot_owner_session")?.value
+  );
+  if (ownerPhone) {
+    const ownedPg = db.pgClients.some(
+      (c) =>
+        c.id === complaint.pgId &&
+        normalize10(c.ownerPhone) === normalize10(ownerPhone)
+    );
+    if (ownedPg) return true;
+  }
+
+  const providedToken =
+    req.headers.get("x-task-token") ||
+    req.nextUrl.searchParams.get("token") ||
+    "";
+  if (complaint.staffTaskToken && providedToken) {
+    const a = Buffer.from(providedToken, "utf8");
+    const b = Buffer.from(complaint.staffTaskToken, "utf8");
+    if (a.length === b.length && crypto.timingSafeEqual(a, b)) {
+      return true;
+    }
+  }
+
+  return false;
+}
 
 export async function GET(
-  _req: Request,
+  req: NextRequest,
   context: { params: Promise<{ complaintId: string }> }
 ) {
   const { complaintId } = await context.params;
@@ -11,11 +58,14 @@ export async function GET(
   if (!complaint) {
     return NextResponse.json({ error: "Task not found" }, { status: 404 });
   }
+  if (!isAuthorizedForTask(req, db, complaint)) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
   return NextResponse.json({ complaint });
 }
 
 export async function POST(
-  req: Request,
+  req: NextRequest,
   context: { params: Promise<{ complaintId: string }> }
 ) {
   try {
@@ -29,6 +79,9 @@ export async function POST(
     const idx = db.complaints.findIndex((c) => c.id === complaintId);
     if (idx < 0) {
       return NextResponse.json({ error: "Task not found" }, { status: 404 });
+    }
+    if (!isAuthorizedForTask(req, db, db.complaints[idx])) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
     const photo = String(body.staffPhotoDataUrl || "").trim();

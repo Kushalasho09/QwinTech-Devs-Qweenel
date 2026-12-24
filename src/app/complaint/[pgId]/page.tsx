@@ -12,7 +12,7 @@ import {
 import { QwinBotLogo } from "@/components/qwinbot-logo";
 import { QwintechFooter } from "@/components/qwintech-footer";
 import { Badge, Button, Card, Input, Select } from "@/components/ui/primitives";
-import { formatIndianPhoneInput } from "@/lib/validators";
+import { formatIndianPhoneInput, validateIndianMobile } from "@/lib/validators";
 
 const CATEGORIES = [
   "Electrical / Light / Fan",
@@ -37,6 +37,7 @@ function ComplaintFormContent() {
   const pgId = params?.pgId || "";
 
   const [loading, setLoading] = React.useState(true);
+  const [loadError, setLoadError] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [pgName, setPgName] = React.useState("Qweenel PG");
   const [rooms, setRooms] = React.useState<string[]>([]);
@@ -65,7 +66,7 @@ function ComplaintFormContent() {
         const data = await res.json();
         if (!active) return;
         if (!res.ok) {
-          setError(data.error || "Complaint link is invalid.");
+          setLoadError(data.error || "Complaint link is invalid.");
         } else {
           setPgName(data.pgName || "Qweenel PG");
           const loadedRooms: string[] = Array.isArray(data.rooms)
@@ -95,7 +96,7 @@ function ComplaintFormContent() {
           }
         }
       } catch {
-        if (active) setError("Unable to load PG complaint form.");
+        if (active) setLoadError("Unable to load PG complaint form.");
       } finally {
         if (active) setLoading(false);
       }
@@ -160,10 +161,19 @@ function ComplaintFormContent() {
     const finalName = isOtherSelected
       ? manualName.trim()
       : selectedTenant?.name || "";
-    const finalRoom = isOtherSelected ? "Other" : roomNumber;
+    const finalRoom = roomNumber.trim();
 
+    if (!finalRoom) {
+      setError("Please enter or select your room number.");
+      return;
+    }
     if (!finalName) {
       setError("Please enter your name.");
+      return;
+    }
+    const phoneErr = validateIndianMobile(tenantPhone, true);
+    if (phoneErr) {
+      setError(phoneErr);
       return;
     }
 
@@ -203,6 +213,18 @@ function ComplaintFormContent() {
           <Loader2 className="h-4 w-4 animate-spin" />
           Loading complaint form...
         </div>
+      </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <div className="flex min-h-dvh flex-col items-center justify-center bg-background p-6 text-foreground">
+        <Card className="w-full max-w-md p-6 text-center sm:p-8">
+          <AlertCircle className="mx-auto h-9 w-9 text-[var(--fy-rose)]" />
+          <h1 className="mt-3 text-lg font-semibold">Complaint Link Unavailable</h1>
+          <p className="mt-1 text-sm text-muted-foreground">{loadError}</p>
+        </Card>
       </div>
     );
   }
@@ -265,11 +287,7 @@ function ComplaintFormContent() {
                 {rooms.length > 0 ? (
                   <Select
                     value={roomNumber}
-                    disabled={isOtherSelected}
                     onChange={(e) => handleRoomChange(e.target.value)}
-                    className={
-                      isOtherSelected ? "cursor-not-allowed opacity-60" : ""
-                    }
                   >
                     {rooms.map((r) => (
                       <option key={r} value={r}>
@@ -279,8 +297,7 @@ function ComplaintFormContent() {
                   </Select>
                 ) : (
                   <Input
-                    required={!isOtherSelected}
-                    disabled={isOtherSelected}
+                    required
                     value={roomNumber}
                     onChange={(e) => setRoomNumber(e.target.value)}
                     placeholder="e.g. A1 or 102"

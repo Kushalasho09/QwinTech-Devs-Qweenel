@@ -5,6 +5,7 @@ import {
   CalendarClock,
   Check,
   CheckCircle2,
+  ChevronDown,
   Copy,
   ExternalLink,
   Eye,
@@ -50,6 +51,7 @@ import type { PaymentRecord } from "@/lib/db";
 import type { Room, Tenant } from "@/lib/mock-data";
 
 interface TenantsViewProps {
+  pgId?: string;
   pgName: string;
   rentDueDay: number;
   elecRate: number;
@@ -70,6 +72,7 @@ interface TenantsViewProps {
 }
 
 export function TenantsView({
+  pgId,
   pgName,
   rentDueDay,
   elecRate,
@@ -95,6 +98,7 @@ export function TenantsView({
   >("pending");
   const [policeRefInput, setPoliceRefInput] = React.useState("");
   const [savingPolice, setSavingPolice] = React.useState(false);
+  const [showPoliceSection, setShowPoliceSection] = React.useState(false);
   const [copiedPolice, setCopiedPolice] = React.useState(false);
   const [historyScope, setHistoryScope] = React.useState<"tenant" | "room">(
     "tenant"
@@ -177,6 +181,7 @@ export function TenantsView({
           action: "send-dm",
           phone: tenant.phone,
           message,
+          ...(pgId ? { scope: pgId } : {}),
         }),
       });
       const data = await res.json();
@@ -379,42 +384,53 @@ export function TenantsView({
         <div className="grid gap-5 lg:grid-cols-12">
           {/* Selected Tenant Spotlight Card */}
           <Card className="min-w-0 lg:col-span-5">
-            <CardHeader>
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div className="flex items-center gap-2.5">
+            <CardHeader className="pb-3">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2.5">
                   <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[var(--fy-soft)] text-[var(--fy-mark)]">
                     <UserRound className="h-5 w-5" />
                   </span>
-                  <div>
-                    <CardTitle className="text-base">
-                      {activeTenant.name}
-                    </CardTitle>
-                    <p className="font-mono text-xs text-muted-foreground">
-                      Room {activeTenant.roomNumber} · {activeTenant.bedLabel}
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <CardTitle className="truncate text-base">
+                        {activeTenant.name}
+                      </CardTitle>
+                      <Badge
+                        variant={
+                          activeTenant.billStatus === "paid" ? "emerald" : "amber"
+                        }
+                      >
+                        {activeTenant.billStatus === "paid"
+                          ? "Rent Paid"
+                          : "Rent Due"}
+                      </Badge>
+                      {isProfileComplete && (
+                        <Badge variant="emerald">
+                          <CheckCircle2 className="mr-1 h-3 w-3" />
+                          KYC
+                        </Badge>
+                      )}
+                    </div>
+                    <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">
+                      Room {activeTenant.roomNumber} · {activeTenant.bedLabel} · {activeTenant.phone}
                     </p>
                   </div>
                 </div>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {isProfileComplete && (
-                    <Badge variant="emerald">
-                      <CheckCircle2 className="mr-1 h-3 w-3" />
-                      Profile Complete
-                    </Badge>
-                  )}
-                  <Badge
-                    variant={
-                      activeTenant.billStatus === "paid" ? "emerald" : "amber"
-                    }
+                {onUpdateTenant && (
+                  <button
+                    type="button"
+                    onClick={() => openEditTenant(activeTenant)}
+                    aria-label="Edit Tenant Details"
+                    title="Edit Tenant Details"
+                    className="grid h-8 w-8 shrink-0 cursor-pointer place-items-center rounded-full border border-border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                   >
-                    {activeTenant.billStatus === "paid"
-                      ? "Rent Paid"
-                      : "Rent Due"}
-                  </Badge>
-                </div>
+                    <Pencil className="h-3.5 w-3.5" />
+                  </button>
+                )}
               </div>
             </CardHeader>
 
-            <CardContent className="space-y-4">
+            <CardContent className="space-y-3.5">
               {activeTenant.noticeStatus === "active" &&
                 activeTenant.vacatingDate && (
                   <div className="flex items-center gap-2 rounded-xl bg-amber-500/12 px-3 py-2 text-xs font-medium text-amber-800 dark:text-amber-300">
@@ -423,7 +439,7 @@ export function TenantsView({
                   </div>
                 )}
 
-              <div className="grid grid-cols-2 gap-2.5 rounded-2xl bg-muted/50 p-3.5 text-xs">
+              <div className="grid grid-cols-2 gap-2 rounded-2xl bg-muted/50 px-3.5 py-2.5 text-xs">
                 <div>
                   <p className="text-[11px] text-muted-foreground">
                     Monthly Rent
@@ -442,47 +458,39 @@ export function TenantsView({
                       : "Not set"}
                   </p>
                 </div>
-                <div className="col-span-2 border-t border-border/60 pt-2">
-                  <p className="text-[11px] text-muted-foreground">
-                    WhatsApp Contact
-                  </p>
-                  <p className="mt-0.5 font-mono text-xs font-medium">
-                    {activeTenant.phone}
-                  </p>
-                </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => openSimulateDeposit(activeTenant)}
-                  className="w-full justify-center"
-                >
-                  <ShieldCheck className="h-3.5 w-3.5 text-[var(--fy-mark)]" />
-                  Deposit Receipt
-                </Button>
+              <div className="grid grid-cols-2 gap-2">
                 <Button
                   type="button"
                   size="sm"
                   onClick={() => openSimulateRent(activeTenant)}
-                  className="w-full justify-center"
+                  className="w-full justify-center text-xs"
                 >
-                  <Receipt className="h-3.5 w-3.5" />
+                  <Receipt className="h-3.5 w-3.5 shrink-0" />
                   Rent Receipt
                 </Button>
                 <Button
                   type="button"
                   size="sm"
-                  variant="secondary"
+                  variant="outline"
+                  onClick={() => openSimulateDeposit(activeTenant)}
+                  className="w-full justify-center text-xs"
+                >
+                  <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[var(--fy-mark)]" />
+                  Deposit Receipt
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
                   onClick={() =>
                     printTenantRegistrationPdf(activeTenant, pgName, rentDueDay)
                   }
-                  className="w-full justify-center"
+                  className="w-full justify-center text-xs"
                 >
-                  <FileDown className="h-3.5 w-3.5" />
-                  Registration PDF
+                  <FileDown className="h-3.5 w-3.5 shrink-0" />
+                  Reg. PDF
                 </Button>
                 <Button
                   type="button"
@@ -492,73 +500,72 @@ export function TenantsView({
                     setLinkFeedback(null);
                     setShowDetailsModal(true);
                   }}
-                  className="w-full justify-center"
+                  className="w-full justify-center text-xs"
                 >
-                  <Eye className="h-3.5 w-3.5" />
+                  <Eye className="h-3.5 w-3.5 shrink-0" />
                   View Details
                 </Button>
-                {onUpdateTenant && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => openEditTenant(activeTenant)}
-                    className="w-full justify-center sm:col-span-2"
-                  >
-                    <Pencil className="h-3.5 w-3.5" />
-                    Edit Tenant Details
-                  </Button>
-                )}
               </div>
 
               {!isProfileComplete && (
-                <div className="rounded-2xl border border-amber-500/30 bg-amber-500/5 p-3 text-xs">
-                  <p className="font-semibold text-foreground">
-                    Profile Incomplete ({activeMissing.length} pending)
-                  </p>
-                  <p className="mt-0.5 text-[11px] text-muted-foreground">
-                    Missing: {activeMissing.map((m) => m.label).join(", ")}
-                  </p>
-                  <div className="mt-2.5 flex flex-wrap gap-2">
-                    <Button
-                      type="button"
-                      size="sm"
-                      disabled={sendingLink}
-                      onClick={() => handleSendProfileLink(activeTenant)}
-                      className="flex-1 justify-center"
-                    >
-                      <Send className="h-3.5 w-3.5" />
-                      {sendingLink ? "Sending..." : "Send Profile Link"}
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={() => {
-                        const url = `${window.location.origin}/complete-profile/${activeTenant.id}`;
-                        navigator.clipboard?.writeText(url);
-                        setCopiedProfileLink(true);
-                        setTimeout(() => setCopiedProfileLink(false), 2000);
-                      }}
-                    >
-                      {copiedProfileLink ? (
-                        <Check className="h-3.5 w-3.5 text-[var(--fy-mark)]" />
-                      ) : (
-                        <Copy className="h-3.5 w-3.5" />
-                      )}
-                    </Button>
+                <div className="rounded-2xl border border-amber-500/30 bg-amber-500/5 px-3.5 py-2.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-semibold text-foreground">
+                        KYC Pending ({activeMissing.length})
+                      </p>
+                      <p className="truncate text-[11px] text-muted-foreground">
+                        Send link to complete profile
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={sendingLink}
+                        onClick={() => handleSendProfileLink(activeTenant)}
+                        className="h-8 px-3 text-xs"
+                      >
+                        <Send className="h-3 w-3" />
+                        {sendingLink ? "..." : "Send"}
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          const url = `${window.location.origin}/complete-profile/${activeTenant.id}`;
+                          navigator.clipboard?.writeText(url);
+                          setCopiedProfileLink(true);
+                          setTimeout(() => setCopiedProfileLink(false), 2000);
+                        }}
+                        className="h-8 w-8 px-0"
+                        title="Copy profile link"
+                      >
+                        {copiedProfileLink ? (
+                          <Check className="h-3.5 w-3.5 text-[var(--fy-mark)]" />
+                        ) : (
+                          <Copy className="h-3.5 w-3.5" />
+                        )}
+                      </Button>
+                    </div>
                   </div>
                   {linkFeedback && (
-                    <p className="mt-2 text-[11px] font-medium text-[var(--fy-text)]">
+                    <p className="mt-1.5 text-[11px] font-medium text-[var(--fy-text)]">
                       {linkFeedback}
                     </p>
                   )}
                 </div>
               )}
 
-              {/* Police Verification (Bhaduat Nondhni) */}
-              <div className="space-y-3 rounded-2xl border border-border/80 bg-muted/40 p-3.5 text-xs">
-                <div className="flex flex-wrap items-center justify-between gap-2">
+              {/* Collapsible Police Verification (Bhaduat Nondhni) */}
+              <div className="overflow-hidden rounded-2xl border border-border/80 bg-muted/40 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setShowPoliceSection((prev) => !prev)}
+                  aria-expanded={showPoliceSection}
+                  className="flex w-full cursor-pointer items-center justify-between gap-2 px-3.5 py-3 text-left transition-colors hover:bg-muted/60"
+                >
                   <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
                     {activeTenant.policeVerificationStatus === "verified" ? (
                       <ShieldCheck className="h-4 w-4 text-[var(--fy-mark)]" />
@@ -567,24 +574,33 @@ export function TenantsView({
                     )}
                     Police Verification
                   </span>
-                  <Badge
-                    variant={
-                      activeTenant.policeVerificationStatus === "verified"
-                        ? "emerald"
+                  <div className="flex items-center gap-2">
+                    <Badge
+                      variant={
+                        activeTenant.policeVerificationStatus === "verified"
+                          ? "emerald"
+                          : activeTenant.policeVerificationStatus === "submitted"
+                            ? "secondary"
+                            : "amber"
+                      }
+                    >
+                      {activeTenant.policeVerificationStatus === "verified"
+                        ? "Verified"
                         : activeTenant.policeVerificationStatus === "submitted"
-                          ? "secondary"
-                          : "amber"
-                    }
-                  >
-                    {activeTenant.policeVerificationStatus === "verified"
-                      ? "Verified"
-                      : activeTenant.policeVerificationStatus === "submitted"
-                        ? "Submitted"
-                        : "Pending"}
-                  </Badge>
-                </div>
+                          ? "Submitted"
+                          : "Pending"}
+                    </Badge>
+                    <ChevronDown
+                      className={`h-4 w-4 text-muted-foreground transition-transform duration-200 ${
+                        showPoliceSection ? "rotate-180" : ""
+                      }`}
+                    />
+                  </div>
+                </button>
 
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                {showPoliceSection && (
+                <div className="space-y-3 border-t border-border/60 p-3.5">
+                <div className="grid grid-cols-3 gap-1.5">
                   <Button
                     type="button"
                     size="sm"
@@ -599,10 +615,10 @@ export function TenantsView({
                         pgOwnerSignature
                       )
                     }
-                    className="h-9 justify-center whitespace-nowrap text-xs"
+                    className="h-8 justify-center whitespace-nowrap px-2 text-[11px]"
                   >
-                    <FileDown className="h-3.5 w-3.5 shrink-0" />
-                    Police PDF
+                    <FileDown className="h-3 w-3 shrink-0" />
+                    PDF
                   </Button>
                   <Button
                     type="button"
@@ -627,17 +643,17 @@ export function TenantsView({
                       setCopiedPolice(true);
                       setTimeout(() => setCopiedPolice(false), 2000);
                     }}
-                    className="h-9 justify-center whitespace-nowrap text-xs"
+                    className="h-8 justify-center whitespace-nowrap px-2 text-[11px]"
                   >
                     {copiedPolice ? (
                       <>
-                        <Check className="h-3.5 w-3.5 shrink-0 text-[var(--fy-mark)]" />
+                        <Check className="h-3 w-3 shrink-0 text-[var(--fy-mark)]" />
                         Copied
                       </>
                     ) : (
                       <>
-                        <Copy className="h-3.5 w-3.5 shrink-0" />
-                        Copy Details
+                        <Copy className="h-3 w-3 shrink-0" />
+                        Copy
                       </>
                     )}
                   </Button>
@@ -645,9 +661,9 @@ export function TenantsView({
                     href="https://gujhome.gujarat.gov.in/portal/"
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-card px-3 text-xs font-semibold text-foreground transition-colors hover:bg-muted"
+                    className="inline-flex h-8 items-center justify-center gap-1 whitespace-nowrap rounded-full border border-border bg-card px-2 text-[11px] font-semibold text-foreground transition-colors hover:bg-muted"
                   >
-                    <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                    <ExternalLink className="h-3 w-3 shrink-0" />
                     GujHome
                   </a>
                 </div>
@@ -700,6 +716,8 @@ export function TenantsView({
                       {savingPolice ? "Saving..." : "Save Police Verification"}
                     </Button>
                   </div>
+                )}
+                </div>
                 )}
               </div>
             </CardContent>

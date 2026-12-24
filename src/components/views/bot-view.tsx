@@ -13,11 +13,9 @@ import {
   MessageSquare,
   QrCode,
   RefreshCw,
-  Send,
   ShieldCheck,
   Smartphone,
   Trash2,
-  Users,
 } from "lucide-react";
 import {
   Badge,
@@ -28,12 +26,9 @@ import {
   CardHeader,
   CardTitle,
   Input,
-  Select,
 } from "@/components/ui/primitives";
-import {
-  formatIndianPhoneInput,
-  validateIndianMobile,
-} from "@/lib/validators";
+import { SlideToConfirm } from "@/components/ui/slide-to-confirm";
+import { formatIndianPhoneInput } from "@/lib/validators";
 
 interface WaGroup {
   id: string;
@@ -156,36 +151,32 @@ export function BotView({
     groups: [],
     lastError: null,
   });
-  const [selectedGroupId, setSelectedGroupId] = React.useState("");
-  const [pollTitle, setPollTitle] = React.useState(
-    "Tomorrow Meal Poll · Cutoff 6 PM"
-  );
-  const [pollOptionsText, setPollOptionsText] = React.useState(
-    "Breakfast (Poha + Chai)\nLunch (Dal + Rice + Roti + Sabji)\nDinner (Bhakhari + Sabji)\nSkip Meals Tomorrow"
-  );
-  const [sendingPoll, setSendingPoll] = React.useState(false);
-  const [pollFeedback, setPollFeedback] = React.useState<string | null>(null);
-
-  const [dmPhone, setDmPhone] = React.useState("+91 ");
-  const [dmText, setDmText] = React.useState(
-    "Namaste! Your monthly PG rent & electricity invoice is ready."
-  );
-  const [sendingDm, setSendingDm] = React.useState(false);
-  const [dmFeedback, setDmFeedback] = React.useState<string | null>(null);
-
   const fetchStatus = React.useCallback(async () => {
     try {
       const qs = scope ? `?scope=${encodeURIComponent(scope)}` : "";
       const res = await fetch(`/api/whatsapp${qs}`, { cache: "no-store" });
-      const data: WaStatusResponse = await res.json();
-      setWa(data);
-      if (data.groups?.length && !selectedGroupId) {
-        setSelectedGroupId(data.groups[0].id);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setWa((prev) => ({
+          ...prev,
+          lastError:
+            (data as { error?: string })?.error ||
+            `WhatsApp status error (${res.status})`,
+        }));
+        return;
       }
+      setWa(data as WaStatusResponse);
     } catch {
-      setWa((prev) => ({ ...prev, status: "worker_offline" }));
+      setWa((prev) => ({
+        ...prev,
+        status: "worker_offline",
+        slots: {
+          owner: { ...(prev.slots?.owner || EMPTY_SLOT), status: "disconnected" },
+          dedicated: { ...(prev.slots?.dedicated || EMPTY_SLOT), status: "disconnected" },
+        },
+      }));
     }
-  }, [selectedGroupId, scope]);
+  }, [scope]);
 
   React.useEffect(() => {
     fetchStatus();
@@ -214,57 +205,6 @@ export function BotView({
   const activeSender: SlotKey = wa.activeSender || "owner";
   const ownerSlot = wa.slots?.owner || EMPTY_SLOT;
   const dedicatedSlot = wa.slots?.dedicated || EMPTY_SLOT;
-  const activeSlot = activeSender === "owner" ? ownerSlot : dedicatedSlot;
-  const anyConnected =
-    ownerSlot.status === "connected" || dedicatedSlot.status === "connected";
-  const activeGroups = activeSlot.groups?.length
-    ? activeSlot.groups
-    : wa.groups || [];
-
-  const handleSendPoll = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSendingPoll(true);
-    setPollFeedback(null);
-    const options = pollOptionsText
-      .split("\n")
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const { ok, data } = await callAction("send-poll", {
-      groupId: selectedGroupId,
-      title: pollTitle,
-      options,
-      selectableCount: options.length,
-      slot: activeSender,
-    });
-    setSendingPoll(false);
-    setPollFeedback(
-      ok
-        ? `Poll posted from ${activeSender === "owner" ? "Owner WhatsApp" : "Dedicated Bot"}!`
-        : data?.error || "Failed to send poll."
-    );
-  };
-
-  const handleSendDm = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const err = validateIndianMobile(dmPhone, true);
-    if (err) {
-      setDmFeedback(err);
-      return;
-    }
-    setSendingDm(true);
-    setDmFeedback(null);
-    const { ok, data } = await callAction("send-dm", {
-      phone: dmPhone,
-      message: dmText,
-      slot: activeSender,
-    });
-    setSendingDm(false);
-    setDmFeedback(
-      ok
-        ? `WhatsApp DM sent from ${activeSender === "owner" ? "Owner WhatsApp" : "Dedicated Bot"}!`
-        : data?.error || "Failed to send DM."
-    );
-  };
 
   const renderSlotCard = (
     slotKey: SlotKey,
@@ -350,15 +290,15 @@ export function BotView({
                   <RefreshCw className="h-3.5 w-3.5" />
                   Refresh Groups
                 </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => callAction("disconnect", { slot: slotKey })}
-                >
-                  <LogOut className="h-3.5 w-3.5" />
-                  Unlink
-                </Button>
               </div>
+              <SlideToConfirm
+                tone="danger"
+                label="Slide to Unlink WhatsApp"
+                busyLabel="Unlinking"
+                doneLabel="Unlinked"
+                icon={<LogOut className="size-5" strokeWidth={2.2} />}
+                onConfirm={() => callAction("disconnect", { slot: slotKey })}
+              />
             </div>
           ) : slot.pairingCode ? (
             <div className="flex flex-col items-center gap-3 rounded-[16px] bg-muted p-4 text-center">
@@ -630,140 +570,6 @@ export function BotView({
             dedicatedSlot
           )}
       </div>
-
-      {/* Post Live Meal Poll to Group */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Users className="h-4 w-4 text-[var(--fy-mark)]" />
-            Post Live Meal Poll to PG Group
-          </CardTitle>
-          <CardDescription>
-            Currently sending from{" "}
-            <span className="font-semibold text-foreground">
-              {activeSender === "owner" ? "Owner WhatsApp" : "Dedicated PG Bot"}
-            </span>
-            .
-          </CardDescription>
-        </CardHeader>
-
-        <CardContent>
-          <form onSubmit={handleSendPoll} className="space-y-4">
-            <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">
-              Select PG WhatsApp Group
-              <Select
-                value={selectedGroupId}
-                onChange={(e) => setSelectedGroupId(e.target.value)}
-                disabled={activeSlot.status !== "connected"}
-              >
-                {activeGroups.length === 0 ? (
-                  <option value="">
-                    {activeSlot.status === "connected"
-                      ? "No groups found — click Refresh Groups"
-                      : "Link active sender first to load groups"}
-                  </option>
-                ) : (
-                  activeGroups.map((g) => (
-                    <option key={g.id} value={g.id}>
-                      {g.subject} ({g.size} members)
-                    </option>
-                  ))
-                )}
-              </Select>
-            </label>
-
-            <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">
-              Poll Question
-              <Input
-                value={pollTitle}
-                onChange={(e) => setPollTitle(e.target.value)}
-                required
-              />
-            </label>
-
-            <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">
-              Poll Options (one per line)
-              <textarea
-                rows={4}
-                value={pollOptionsText}
-                onChange={(e) => setPollOptionsText(e.target.value)}
-                className="w-full rounded-[14px] border border-border bg-muted/50 px-3.5 py-2.5 text-xs text-foreground outline-none focus:border-[var(--fy-700)]"
-              />
-            </label>
-
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <span className="text-xs font-medium text-[var(--fy-text)]">
-                {pollFeedback || ""}
-              </span>
-              <Button
-                type="submit"
-                disabled={
-                  !anyConnected || !selectedGroupId || sendingPoll
-                }
-              >
-                <Send className="h-3.5 w-3.5" />
-                {sendingPoll ? "Posting..." : "Post Poll on WhatsApp"}
-              </Button>
-            </div>
-          </form>
-        </CardContent>
-      </Card>
-
-      {/* Test Direct 1-on-1 DM */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <MessageSquare className="h-4 w-4 text-[var(--fy-mark)]" />
-            Test 1-on-1 Rent / UPI WhatsApp DM
-          </CardTitle>
-          <CardDescription>
-            Send a direct personal WhatsApp message from your selected active
-            sender
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form
-            onSubmit={handleSendDm}
-            className="grid gap-3 sm:grid-cols-12 sm:items-end"
-          >
-            <label className="grid gap-1.5 text-xs font-medium text-muted-foreground sm:col-span-4">
-              Receiver WhatsApp Number
-              <Input
-                type="tel"
-                inputMode="tel"
-                value={dmPhone}
-                onChange={(e) => setDmPhone(formatIndianPhoneInput(e.target.value))}
-                placeholder="+91 9825011204"
-                className="font-mono"
-                required
-              />
-            </label>
-            <label className="grid gap-1.5 text-xs font-medium text-muted-foreground sm:col-span-6">
-              Message (Gujarati / Hindi / English)
-              <Input
-                value={dmText}
-                onChange={(e) => setDmText(e.target.value)}
-                required
-              />
-            </label>
-            <div className="sm:col-span-2">
-              <Button
-                type="submit"
-                className="w-full"
-                disabled={!anyConnected || sendingDm}
-              >
-                <Send className="h-3.5 w-3.5" />
-                {sendingDm ? "Sending..." : "Send DM"}
-              </Button>
-            </div>
-          </form>
-          {dmFeedback && (
-            <p className="mt-2.5 text-xs font-medium text-[var(--fy-text)]">
-              {dmFeedback}
-            </p>
-          )}
-        </CardContent>
-      </Card>
 
       {/* Live Bot Activity Log (Transparency & Privacy Audit) */}
       <Card>

@@ -1,7 +1,9 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { readDb, writeDb } from "@/lib/db";
+import { verifyAdminSessionToken } from "@/lib/session";
 
 const WORKER_URL = process.env.WA_WORKER_URL || "http://localhost:3001";
+const WORKER_SECRET = process.env.WA_WORKER_SECRET || "";
 
 function resolveExpiryDate(joinedAt: string, status: string, planExpiresAt?: string): Date {
   if (planExpiresAt) {
@@ -14,8 +16,22 @@ function resolveExpiryDate(joinedAt: string, status: string, planExpiresAt?: str
   return new Date(start.getTime() + days * 24 * 60 * 60 * 1000);
 }
 
-export async function POST(req: Request) {
+export async function POST(req: NextRequest) {
   try {
+    const isAdmin = verifyAdminSessionToken(
+      req.cookies.get("qwinbot_admin_session")?.value
+    );
+    const cronSecret = process.env.CRON_SECRET || "";
+    const providedCron = req.headers.get("x-cron-secret") || "";
+    const isCron = Boolean(cronSecret && providedCron === cronSecret);
+
+    if (!isAdmin && !isCron) {
+      return NextResponse.json(
+        { ok: false, error: "Unauthorized" },
+        { status: 401 }
+      );
+    }
+
     let pgIdFilter: string | undefined;
     let force = false;
     try {
@@ -28,25 +44,36 @@ export async function POST(req: Request) {
 
     let preferredSlot: "dedicated" | "owner" = "dedicated";
     try {
-      const statusRes = await fetch(`${WORKER_URL}/status`, { cache: "no-store" });
-      if (statusRes.ok) {
-        const statusData = await statusRes.json();
-        const dedicatedOk = statusData?.slots?.dedicated?.status === "connected";
-        const ownerOk = statusData?.slots?.owner?.status === "connected";
-        if (dedicatedOk) {
-          preferredSlot = "dedicated";
-        } else if (ownerOk) {
-          preferredSlot = "owner";
-        } else {
-          return NextResponse.json(
-            {
-              ok: false,
-              sentCount: 0,
-              error: "Default WhatsApp number is not connected.",
-            },
-            { status: 200 }
-          );
-        }
+      const statusRes = await fetch(`${WORKER_URL}/status`, {
+        cache: "no-store",
+        headers: WORKER_SECRET ? { "x-worker-secret": WORKER_SECRET } : undefined,
+      });
+      if (!statusRes.ok) {
+        return NextResponse.json(
+          {
+            ok: false,
+            sentCount: 0,
+            error: `WhatsApp worker returned status ${statusRes.status}.`,
+          },
+          { status: 200 }
+        );
+      }
+      const statusData = await statusRes.json();
+      const dedicatedOk = statusData?.slots?.dedicated?.status === "connected";
+      const ownerOk = statusData?.slots?.owner?.status === "connected";
+      if (dedicatedOk) {
+        preferredSlot = "dedicated";
+      } else if (ownerOk) {
+        preferredSlot = "owner";
+      } else {
+        return NextResponse.json(
+          {
+            ok: false,
+            sentCount: 0,
+            error: "Default WhatsApp number is not connected.",
+          },
+          { status: 200 }
+        );
       }
     } catch {
       return NextResponse.json(
@@ -107,7 +134,10 @@ export async function POST(req: Request) {
       try {
         const sendRes = await fetch(`${WORKER_URL}/send-dm`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            ...(WORKER_SECRET ? { "x-worker-secret": WORKER_SECRET } : {}),
+          },
           body: JSON.stringify({
             phone: client.ownerPhone,
             message,

@@ -27,6 +27,7 @@ import {
   Input,
   Select,
 } from "@/components/ui/primitives";
+import { SlideToConfirm } from "@/components/ui/slide-to-confirm";
 import type { PgClient } from "@/lib/admin-mock-data";
 import type {
   AdminPaymentSettings,
@@ -159,7 +160,7 @@ export function OwnerSubscriptionView({
   const adminQr = adminPaymentSettings?.qrDataUrl || "";
 
   const myRequests = React.useMemo(
-    () => (pg ? requests.filter((r) => r.pgId === pg.id) : []),
+    () => (pg ? requests.filter((r) => r.pgId === pg.id && !r.newPgPayload) : []),
     [pg, requests]
   );
   const pendingReq = myRequests.find((r) => r.status === "pending");
@@ -179,6 +180,9 @@ export function OwnerSubscriptionView({
 
   const selectedPlan =
     plans.find((p) => p.id === selectedPlanId) || plans[0] || null;
+  const multiPgPlanPrice =
+    plans.find((p) => p.id === "multi-pg")?.priceMonthly ?? 649;
+  const canAddExtraPg = Boolean(hasActivePaidPlan && !isStarterPlan && pg);
 
   const openBuyModal = (plan: SubscriptionPlan) => {
     if (isButtonsDisabled) return;
@@ -231,6 +235,14 @@ export function OwnerSubscriptionView({
   };
 
   const [razorpayLoading, setRazorpayLoading] = React.useState(false);
+  const [paymentOutcome, setPaymentOutcome] = React.useState<{
+    status: "success" | "cancelled" | "failed";
+    title: string;
+    message: string;
+    planName?: string;
+    amount?: number;
+    paymentId?: string;
+  } | null>(null);
 
   const handleRazorpayCheckout = async () => {
     if (!selectedPgId || !selectedPlan) return;
@@ -248,7 +260,6 @@ export function OwnerSubscriptionView({
 
     const effectivePgCount =
       selectedPlan.id === "multi-pg" ? Math.max(2, pgCount) : 1;
-    const amountPaise = selectedPlan.priceMonthly * effectivePgCount * 100;
     const targetPg = pgList.find((c) => c.id === selectedPgId);
 
     setRazorpayLoading(true);
@@ -258,8 +269,9 @@ export function OwnerSubscriptionView({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          amount: amountPaise,
-          currency: "INR",
+          pgId: selectedPgId,
+          planId: selectedPlan.id,
+          pgCount: effectivePgCount,
           receipt: `sub_${selectedPgId}_${Date.now()}`.slice(0, 40),
         }),
       });
@@ -308,11 +320,17 @@ export function OwnerSubscriptionView({
             });
             const verifyData = await verifyRes.json();
             if (!verifyRes.ok || !verifyData.verified) {
-              setFormError(
-                verifyData.error ||
-                  "Payment signature verification failed. Please contact support."
-              );
               setRazorpayLoading(false);
+              setShowModal(false);
+              setPaymentOutcome({
+                status: "failed",
+                title: "Verification Failed",
+                message:
+                  verifyData.error ||
+                  "Payment signature verification failed. Please contact support.",
+                planName: selectedPlan.name,
+                amount: selectedPlan.priceMonthly * effectivePgCount,
+              });
               return;
             }
 
@@ -325,8 +343,24 @@ export function OwnerSubscriptionView({
               screenshotFileName: "razorpay-verified",
             });
             setShowModal(false);
+            setPaymentOutcome({
+              status: "success",
+              title: "Payment Successful",
+              message: `${selectedPlan.name} is now active on ${targetPg?.name || "your PG"}.`,
+              planName: selectedPlan.name,
+              amount: selectedPlan.priceMonthly * effectivePgCount,
+              paymentId: response.razorpay_payment_id,
+            });
           } catch {
-            setFormError("Payment verification failed. Please contact support.");
+            setShowModal(false);
+            setPaymentOutcome({
+              status: "failed",
+              title: "Payment Verification Failed",
+              message:
+                "We could not verify your payment right now. If money was debited, please contact support.",
+              planName: selectedPlan.name,
+              amount: selectedPlan.priceMonthly * effectivePgCount,
+            });
           } finally {
             setRazorpayLoading(false);
           }
@@ -334,17 +368,31 @@ export function OwnerSubscriptionView({
         modal: {
           ondismiss: () => {
             setRazorpayLoading(false);
-            setFormError("Payment cancelled. You can retry anytime.");
+            setShowModal(false);
+            setPaymentOutcome({
+              status: "cancelled",
+              title: "Payment Not Completed",
+              message:
+                "You exited before completing the payment. No amount was deducted — you can retry anytime.",
+              planName: selectedPlan.name,
+              amount: selectedPlan.priceMonthly * effectivePgCount,
+            });
           },
         },
       });
 
       rzp.on("payment.failed", (failure: RazorpayFailureResponse) => {
         setRazorpayLoading(false);
-        setFormError(
-          failure.error?.description ||
-            "Payment failed. Please try another payment method."
-        );
+        setShowModal(false);
+        setPaymentOutcome({
+          status: "failed",
+          title: "Payment Failed",
+          message:
+            failure.error?.description ||
+            "Payment could not be completed. Please try another payment method.",
+          planName: selectedPlan.name,
+          amount: selectedPlan.priceMonthly * effectivePgCount,
+        });
       });
 
       rzp.open();
@@ -364,61 +412,45 @@ export function OwnerSubscriptionView({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="text-[28px] font-semibold leading-[1.1] tracking-[-0.035em] sm:text-[34px]">
             Subscription &amp; Plans
           </h1>
-          <p className="mt-1.5 text-[14px] text-muted-foreground sm:text-[15px]">
-            View your current plan validity or purchase a plan with payment
-            screenshot verification.
+          <p className="mt-1 text-[13px] text-muted-foreground sm:text-[15px]">
+            Manage your plan validity, add a PG, or upgrade anytime.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={isStarterPlan || !pg}
-            onClick={() => {
-              setNewPgName("");
-              setNewPgArea("");
-              setNewPgBeds("30");
-              setNewPgShot("");
-              setNewPgShotName("");
-              setNewPgUtr("");
-              setNewPgError("");
-              setShowAddPgModal(true);
-            }}
-          >
-            {isStarterPlan ? (
-              <>
-                <Lock className="h-3.5 w-3.5" />
-                Add PG (Pro Only)
-              </>
-            ) : (
-              <>
-                <Plus className="h-3.5 w-3.5" />
-                Add New PG (₹649/mo)
-              </>
-            )}
-          </Button>
-          <Badge
-            variant={
-              hasActivePaidPlan
-                ? "emerald"
-                : pendingReq
-                  ? "amber"
-                  : isExpired
-                    ? "rose"
-                    : "emerald"
-            }
-            className="w-fit"
-          >
-            {statusLabel}
-          </Badge>
-        </div>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={!canAddExtraPg}
+          onClick={() => {
+            setNewPgName("");
+            setNewPgArea("");
+            setNewPgBeds("30");
+            setNewPgShot("");
+            setNewPgShotName("");
+            setNewPgUtr("");
+            setNewPgError("");
+            setShowAddPgModal(true);
+          }}
+          className="w-fit shrink-0"
+        >
+          {isStarterPlan || !hasActivePaidPlan ? (
+            <>
+              <Lock className="h-3.5 w-3.5" />
+              Add PG (Pro Only)
+            </>
+          ) : (
+            <>
+              <Plus className="h-3.5 w-3.5" />
+              Add New PG (₹{multiPgPlanPrice}/mo)
+            </>
+          )}
+        </Button>
       </div>
 
       {/* Current Plan & Expiry Banner */}
@@ -433,6 +465,19 @@ export function OwnerSubscriptionView({
                 <span className="text-base font-semibold">
                   {pg?.plan === "Trial" ? "7-Day Free Trial" : pg?.plan || "7-Day Free Trial"}
                 </span>
+                <Badge
+                  variant={
+                    hasActivePaidPlan
+                      ? "emerald"
+                      : pendingReq
+                        ? "amber"
+                        : isExpired
+                          ? "rose"
+                          : "emerald"
+                  }
+                >
+                  {statusLabel}
+                </Badge>
                 {pg?.monthlyFee ? (
                   <span className="font-mono text-xs text-muted-foreground">
                     · ₹{pg.monthlyFee.toLocaleString("en-IN")}/mo
@@ -540,7 +585,7 @@ export function OwnerSubscriptionView({
               key={plan.id}
               className={`flex min-w-0 flex-col justify-between transition-all ${
                 plan.highlighted
-                  ? "ring-2 ring-[var(--fy-mark)] shadow-[var(--fy-pop)]"
+                  ? "order-first ring-2 ring-[var(--fy-mark)] shadow-[var(--fy-pop)] md:order-none"
                   : ""
               }`}
             >
@@ -574,7 +619,11 @@ export function OwnerSubscriptionView({
                       <span className="font-mono text-[32px] font-bold tracking-tight">
                         ₹{plan.priceMonthly}
                       </span>
-                      <span className="text-xs text-muted-foreground">/mo</span>
+                      <span className="text-xs text-muted-foreground">
+                        {plan.isTrial && plan.durationDays
+                          ? `/${plan.durationDays} days`
+                          : "/mo"}
+                      </span>
                     </div>
                     <p className="mt-0.5 text-xs text-muted-foreground">
                       {plan.billingNote}
@@ -656,7 +705,7 @@ export function OwnerSubscriptionView({
                     Add New PG Building
                   </h2>
                   <p className="mt-0.5 text-xs text-muted-foreground">
-                    Extra PG at ₹649/mo · Pro features &amp; Unlimited beds
+                    Extra PG at ₹{multiPgPlanPrice}/mo · Pro features &amp; Unlimited beds
                     included
                   </p>
                 </div>
@@ -678,7 +727,9 @@ export function OwnerSubscriptionView({
                   return;
                 }
                 if (!newPgShot) {
-                  setNewPgError("Please upload ₹649 payment screenshot.");
+                  setNewPgError(
+                    `Please upload ₹${multiPgPlanPrice} payment screenshot.`
+                  );
                   return;
                 }
                 setAddingPg(true);
@@ -742,7 +793,7 @@ export function OwnerSubscriptionView({
                     Extra PG Fee
                   </span>
                   <span className="font-mono text-lg font-bold text-foreground">
-                    ₹649/mo
+                    ₹{multiPgPlanPrice}/mo
                   </span>
                 </div>
                 {adminQr && (
@@ -878,7 +929,10 @@ export function OwnerSubscriptionView({
                   >
                     {plans.map((p) => (
                       <option key={p.id} value={p.id}>
-                        {p.name} — ₹{p.priceMonthly}/mo
+                        {p.name} — ₹{p.priceMonthly}
+                        {p.isTrial && p.durationDays
+                          ? ` (${p.durationDays} days)`
+                          : "/mo"}
                       </option>
                     ))}
                   </Select>
@@ -903,22 +957,25 @@ export function OwnerSubscriptionView({
 
               {/* Instant Razorpay Checkout */}
               <div className="space-y-2">
-                <Button
-                  type="button"
-                  onClick={handleRazorpayCheckout}
+                <SlideToConfirm
+                  tone="emerald"
+                  label={
+                    razorpayLoading
+                      ? "Opening Razorpay..."
+                      : `Slide to Pay ₹${(
+                          selectedPlan.priceMonthly *
+                          (selectedPlan.id === "multi-pg"
+                            ? Math.max(2, pgCount)
+                            : 1)
+                        ).toLocaleString("en-IN")}`
+                  }
+                  busyLabel="Opening Razorpay"
+                  doneLabel="Checkout Ready"
+                  resetAfter={1600}
+                  icon={<CreditCard className="size-5" strokeWidth={2.2} />}
+                  onConfirm={handleRazorpayCheckout}
                   disabled={razorpayLoading || submitting}
-                  className="w-full justify-center"
-                >
-                  <CreditCard className="h-4 w-4" />
-                  {razorpayLoading
-                    ? "Opening Razorpay..."
-                    : `Pay ₹${(
-                        selectedPlan.priceMonthly *
-                        (selectedPlan.id === "multi-pg"
-                          ? Math.max(2, pgCount)
-                          : 1)
-                      ).toLocaleString("en-IN")} with Razorpay`}
-                </Button>
+                />
                 <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
                   <div className="h-px flex-1 bg-border" />
                   <span>or pay via UPI &amp; upload screenshot</span>
@@ -946,7 +1003,9 @@ export function OwnerSubscriptionView({
                         : 1)
                     ).toLocaleString("en-IN")}
                     <span className="text-xs font-normal text-muted-foreground">
-                      /mo
+                      {selectedPlan.isTrial && selectedPlan.durationDays
+                        ? `/${selectedPlan.durationDays} days`
+                        : "/mo"}
                     </span>
                   </span>
                 </div>
@@ -1057,6 +1116,115 @@ export function OwnerSubscriptionView({
                 </Button>
               </div>
             </form>
+          </Card>
+        </div>
+      )}
+
+      {/* Payment Outcome Dialog (Success / Cancelled / Failed) */}
+      {paymentOutcome && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-[2px]">
+          <Card className="w-full max-w-sm rounded-[24px] border border-border/80 bg-card p-6 text-center shadow-[var(--fy-pop)]">
+            <div
+              className={`mx-auto grid h-14 w-14 place-items-center rounded-2xl ${
+                paymentOutcome.status === "success"
+                  ? "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400"
+                  : paymentOutcome.status === "cancelled"
+                    ? "bg-amber-500/12 text-amber-600 dark:text-amber-400"
+                    : "bg-red-500/12 text-red-600 dark:text-red-400"
+              }`}
+            >
+              {paymentOutcome.status === "success" ? (
+                <CheckCircle2 className="h-7 w-7" />
+              ) : paymentOutcome.status === "cancelled" ? (
+                <Clock className="h-7 w-7" />
+              ) : (
+                <AlertCircle className="h-7 w-7" />
+              )}
+            </div>
+
+            <div className="mt-4 space-y-1.5">
+              <div className="flex justify-center">
+                <Badge
+                  variant={
+                    paymentOutcome.status === "success"
+                      ? "emerald"
+                      : paymentOutcome.status === "cancelled"
+                        ? "amber"
+                        : "rose"
+                  }
+                >
+                  {paymentOutcome.status === "success"
+                    ? "Completed"
+                    : paymentOutcome.status === "cancelled"
+                      ? "Cancelled"
+                      : "Failed"}
+                </Badge>
+              </div>
+              <h3 className="pt-1 text-lg font-semibold tracking-tight text-foreground">
+                {paymentOutcome.title}
+              </h3>
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                {paymentOutcome.message}
+              </p>
+            </div>
+
+            {(paymentOutcome.planName || paymentOutcome.amount !== undefined) && (
+              <div className="mt-4 flex items-center justify-between rounded-2xl border border-border/70 bg-muted/50 px-4 py-3 text-left text-xs">
+                <div>
+                  <p className="text-[11px] text-muted-foreground">Plan</p>
+                  <p className="font-semibold text-foreground">
+                    {paymentOutcome.planName}
+                  </p>
+                </div>
+                {paymentOutcome.amount !== undefined && (
+                  <div className="text-right">
+                    <p className="text-[11px] text-muted-foreground">Amount</p>
+                    <p className="font-mono text-sm font-bold text-foreground">
+                      ₹{paymentOutcome.amount.toLocaleString("en-IN")}
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {paymentOutcome.paymentId && (
+              <p className="mt-2.5 font-mono text-[11px] text-muted-foreground">
+                Ref: {paymentOutcome.paymentId}
+              </p>
+            )}
+
+            <div className="mt-5 flex flex-col gap-2 sm:flex-row">
+              {paymentOutcome.status !== "success" ? (
+                <>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setPaymentOutcome(null)}
+                    className="w-full justify-center"
+                  >
+                    Close
+                  </Button>
+                  <Button
+                    type="button"
+                    onClick={() => {
+                      setPaymentOutcome(null);
+                      setShowModal(true);
+                    }}
+                    className="w-full justify-center"
+                  >
+                    Retry Payment
+                  </Button>
+                </>
+              ) : (
+                <Button
+                  type="button"
+                  onClick={() => setPaymentOutcome(null)}
+                  className="w-full justify-center"
+                >
+                  Done
+                </Button>
+              )}
+            </div>
           </Card>
         </div>
       )}

@@ -56,6 +56,7 @@ export interface PgClient {
   planExpiresAt?: string;
   scheduledPlan?: ScheduledPlan;
   expiryReminderSentFor?: string;
+  rentReminderSentFor?: string;
   passcode?: string;
   profileCompleted?: boolean;
   profile?: PgProfileDetails;
