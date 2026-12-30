@@ -37,6 +37,18 @@ export function SplashScreen({ children }: { children: React.ReactNode }) {
       return;
     }
 
+    if (path === "/") {
+      try {
+        if (!localStorage.getItem("qwinbot_logged_in_phone")) {
+          setVisible(false);
+          return;
+        }
+      } catch {
+        setVisible(false);
+        return;
+      }
+    }
+
     try {
       const alreadyShown = sessionStorage.getItem("qweenel_splash_shown");
       if (alreadyShown) {
