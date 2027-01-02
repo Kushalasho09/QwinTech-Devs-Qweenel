@@ -15,6 +15,110 @@ function normalize10(phone: string): string {
   return digits.length >= 10 ? digits.slice(-10) : digits;
 }
 
+let isFlushingQueue = false;
+
+function enqueuePendingWaMessage(pgId: string, phone: string, message: string) {
+  if (!phone || !message) return;
+  const db = readDb();
+  const queue = Array.isArray(db.pendingWaQueue) ? db.pendingWaQueue : [];
+  const exists = queue.some(
+    (q) =>
+      (pgId && q.pgId === pgId) ||
+      normalize10(q.phone) === normalize10(phone)
+  );
+  if (exists) return;
+  db.pendingWaQueue = [
+    ...queue,
+    {
+      id: `waq_${Date.now()}`,
+      pgId,
+      phone,
+      message,
+      createdAt: new Date().toISOString(),
+    },
+  ];
+  writeDb(db);
+}
+
+async function flushPendingWaQueue(): Promise<number> {
+  if (isFlushingQueue) return 0;
+  isFlushingQueue = true;
+  try {
+    const db = readDb();
+    const queue = Array.isArray(db.pendingWaQueue) ? db.pendingWaQueue : [];
+    if (queue.length === 0) return 0;
+
+    const statusRes = await fetch(`${WORKER_URL}/status?scope=admin`, {
+      cache: "no-store",
+      headers: WORKER_SECRET ? { "x-worker-secret": WORKER_SECRET } : undefined,
+    });
+    if (!statusRes.ok) return 0;
+    const statusData = await statusRes.json();
+    const adminConnected =
+      statusData?.slots?.owner?.status === "connected" ||
+      statusData?.slots?.dedicated?.status === "connected";
+    if (!adminConnected) return 0;
+
+    const remaining: typeof queue = [];
+    const deliveredPgIds = new Set<string>();
+    const deliveredPhones = new Set<string>();
+
+    for (const item of queue) {
+      try {
+        const sendRes = await fetch(`${WORKER_URL}/send-dm`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...(WORKER_SECRET ? { "x-worker-secret": WORKER_SECRET } : {}),
+          },
+          body: JSON.stringify({
+            scope: "admin",
+            phone: item.phone,
+            message: item.message,
+          }),
+        });
+        const sendData = await sendRes.json().catch(() => ({}));
+        if (sendRes.ok && sendData?.ok !== false) {
+          if (item.pgId) deliveredPgIds.add(item.pgId);
+          deliveredPhones.add(normalize10(item.phone));
+        } else {
+          remaining.push(item);
+        }
+      } catch {
+        remaining.push(item);
+      }
+    }
+
+    if (remaining.length !== queue.length) {
+      const latestDb = readDb();
+      const remainingIds = new Set(remaining.map((r) => r.id));
+      latestDb.pendingWaQueue = (latestDb.pendingWaQueue || []).filter((q) =>
+        remainingIds.has(q.id) ||
+        (!deliveredPgIds.has(q.pgId) &&
+          !deliveredPhones.has(normalize10(q.phone)))
+      );
+      const nowIso = new Date().toISOString();
+      latestDb.pgClients = latestDb.pgClients.map((c) =>
+        deliveredPgIds.has(c.id) ||
+        deliveredPhones.has(normalize10(c.ownerPhone))
+          ? {
+              ...c,
+              welcomeWaDelivered: true,
+              welcomeWaDeliveredAt: nowIso,
+            }
+          : c
+      );
+      writeDb(latestDb);
+    }
+
+    return queue.length - remaining.length;
+  } catch {
+    return 0;
+  } finally {
+    isFlushingQueue = false;
+  }
+}
+
 function resolveAuthorizedScope(
   req: NextRequest,
   requestedScope?: unknown
@@ -76,6 +180,9 @@ export async function GET(req: NextRequest) {
       }
     );
     const data = await res.json();
+    if (scope === "admin") {
+      void flushPendingWaQueue();
+    }
     return NextResponse.json(data, { status: res.status });
   } catch {
     return NextResponse.json(
@@ -126,6 +233,8 @@ export async function POST(req: NextRequest) {
     }
 
     let auth = resolveAuthorizedScope(req, requestedScope);
+    let isFreshOnboardSend = false;
+    let onboardPgId = typeof payload.pgId === "string" ? payload.pgId.trim() : "";
     if (!auth.scope) {
       if (action === "check-number") {
         auth = { scope: "admin" };
@@ -133,16 +242,16 @@ export async function POST(req: NextRequest) {
         const target10 = normalize10(String(payload.phone || ""));
         const db = readDb();
         const fiveMinAgo = Date.now() - 5 * 60 * 1000;
-        const isFreshOnboard =
-          target10.length === 10 &&
-          db.pgClients.some(
-            (c) =>
-              normalize10(c.ownerPhone) === target10 &&
-              c.planStartedAt &&
-              new Date(c.planStartedAt).getTime() >= fiveMinAgo
-          );
-        if (isFreshOnboard) {
+        const matchedFresh = db.pgClients.find(
+          (c) =>
+            normalize10(c.ownerPhone) === target10 &&
+            c.planStartedAt &&
+            new Date(c.planStartedAt).getTime() >= fiveMinAgo
+        );
+        if (target10.length === 10 && matchedFresh) {
           auth = { scope: "admin" };
+          isFreshOnboardSend = true;
+          if (!onboardPgId) onboardPgId = matchedFresh.id;
         }
       }
     }
@@ -191,20 +300,55 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const res = await fetch(`${WORKER_URL}/${action}`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...(WORKER_SECRET ? { "x-worker-secret": WORKER_SECRET } : {}),
-      },
-      body: JSON.stringify({ ...payload, scope: auth.scope }),
-    });
-    const data = await res.json();
-    return NextResponse.json(data, { status: res.status });
+    try {
+      const res = await fetch(`${WORKER_URL}/${action}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(WORKER_SECRET ? { "x-worker-secret": WORKER_SECRET } : {}),
+        },
+        body: JSON.stringify({ ...payload, scope: auth.scope }),
+      });
+      const data = await res.json();
+      if (
+        isFreshOnboardSend &&
+        (!res.ok || data?.ok === false || data?.connected === false)
+      ) {
+        enqueuePendingWaMessage(
+          onboardPgId,
+          String(payload.phone || ""),
+          String(payload.message || "")
+        );
+        return NextResponse.json(
+          { ok: true, queued: true, connected: false },
+          { status: 200 }
+        );
+      }
+      if (auth.scope === "admin") {
+        void flushPendingWaQueue();
+      }
+      return NextResponse.json(data, { status: res.status });
+    } catch {
+      if (isFreshOnboardSend) {
+        enqueuePendingWaMessage(
+          onboardPgId,
+          String(payload.phone || ""),
+          String(payload.message || "")
+        );
+        return NextResponse.json(
+          { ok: true, queued: true, connected: false },
+          { status: 200 }
+        );
+      }
+      return NextResponse.json(
+        { error: "WhatsApp worker (port 3001) is offline." },
+        { status: 503 }
+      );
+    }
   } catch {
     return NextResponse.json(
-      { error: "WhatsApp worker (port 3001) is offline." },
-      { status: 503 }
+      { error: "Invalid request payload." },
+      { status: 400 }
     );
   }
 }

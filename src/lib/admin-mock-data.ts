@@ -57,6 +57,8 @@ export interface PgClient {
   scheduledPlan?: ScheduledPlan;
   expiryReminderSentFor?: string;
   rentReminderSentFor?: string;
+  welcomeWaDelivered?: boolean;
+  welcomeWaDeliveredAt?: string;
   passcode?: string;
   profileCompleted?: boolean;
   profile?: PgProfileDetails;

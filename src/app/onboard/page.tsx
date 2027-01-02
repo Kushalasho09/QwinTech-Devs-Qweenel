@@ -251,12 +251,15 @@ export default function OnboardPage() {
         );
         return;
       }
+      const storeData = await storeRes.json().catch(() => ({}));
+      const actualPasscode = String(storeData?.client?.passcode || tempPass);
+      const createdPgId = String(storeData?.client?.id || "");
 
       // Automatically send 4-digit login code from Qweenel's linked company WhatsApp number
       const defaultTemplate = [
         `Welcome to *Qweenel*, {{ownerName}}!`,
         ``,
-        `Your PG *{{pgName}}* is now registered on a 14-Day Free Trial.`,
+        `Your PG *{{pgName}}* is now registered on a 7-Day Free Trial.`,
         ``,
         `*Login URL:* ${window.location.origin}/login`,
         `*WhatsApp Number:* {{phone}}`,
@@ -269,7 +272,7 @@ export default function OnboardPage() {
         .replaceAll("{{ownerName}}", newPg.ownerName)
         .replaceAll("{{pgName}}", newPg.name)
         .replaceAll("{{phone}}", newPg.ownerPhone)
-        .replaceAll("{{code}}", tempPass)
+        .replaceAll("{{code}}", actualPasscode)
         .replaceAll("{{area}}", newPg.area);
 
       let waDelivered = false;
@@ -279,12 +282,18 @@ export default function OnboardPage() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             action: "send-dm",
+            pgId: createdPgId,
             phone: newPg.ownerPhone,
             message: welcomeMsg,
           }),
         });
         const waData = await waRes.json().catch(() => ({}));
-        waDelivered = Boolean(waRes.ok && waData?.ok !== false && waData?.connected !== false);
+        waDelivered = Boolean(
+          waRes.ok &&
+            waData?.ok !== false &&
+            waData?.connected !== false &&
+            waData?.queued !== true
+        );
       } catch {
         waDelivered = false;
       }
@@ -295,7 +304,7 @@ export default function OnboardPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           phone: newPg.ownerPhone,
-          passcode: tempPass,
+          passcode: actualPasscode,
         }),
       });
 
@@ -308,7 +317,7 @@ export default function OnboardPage() {
         pgName: newPg.name,
         ownerName: newPg.ownerName,
         phone: newPg.ownerPhone,
-        tempPass,
+        tempPass: actualPasscode,
       });
       setWaStatus(waDelivered ? "sent" : "not_linked");
     } catch {
@@ -370,7 +379,7 @@ export default function OnboardPage() {
                 {waStatus === "sent" &&
                   `4-digit login code delivered to ${createdCreds.phone} on WhatsApp! Use it as your OTP on the login page.`}
                 {waStatus === "not_linked" &&
-                  `Company WhatsApp sender is currently offline. Your temporary 4-digit code is ${createdCreds.tempPass}.`}
+                  `Company WhatsApp sender is currently offline. Your 4-digit login code is ${createdCreds.tempPass} — your welcome message is queued and will auto-send on WhatsApp as soon as the bot comes online.`}
               </div>
 
               <div className="mt-5 flex flex-col gap-2.5">

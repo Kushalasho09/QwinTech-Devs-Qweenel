@@ -143,6 +143,14 @@ export interface RazorpayPaymentLog {
   createdAt: string;
 }
 
+export interface PendingWaMessage {
+  id: string;
+  pgId: string;
+  phone: string;
+  message: string;
+  createdAt: string;
+}
+
 export interface QwinBotDb {
   pgClients: PgClient[];
   rooms: Room[];
@@ -166,6 +174,7 @@ export interface QwinBotDb {
   onboardingMessageTemplate?: string;
   usedTrialGroupIds?: string[];
   usedTrialUpiIds?: string[];
+  pendingWaQueue?: PendingWaMessage[];
 }
 
 const DATA_DIR = path.join(process.cwd(), "data");
@@ -299,6 +308,7 @@ const INITIAL_EMPTY_DB: QwinBotDb = {
   onboardingMessageTemplate: DEFAULT_ONBOARDING_MESSAGE_TEMPLATE,
   usedTrialGroupIds: [],
   usedTrialUpiIds: [],
+  pendingWaQueue: [],
 };
 
 let dbWriteQueue: Promise<void> = Promise.resolve();
@@ -409,6 +419,9 @@ export function readDb(): QwinBotDb {
       : [],
     usedTrialUpiIds: Array.isArray(parsed.usedTrialUpiIds)
       ? parsed.usedTrialUpiIds
+      : [],
+    pendingWaQueue: Array.isArray(parsed.pendingWaQueue)
+      ? parsed.pendingWaQueue
       : [],
   };
   if (promoted) {

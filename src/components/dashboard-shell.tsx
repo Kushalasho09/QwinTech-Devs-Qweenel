@@ -719,6 +719,26 @@ export function DashboardShell() {
   const matchedPg =
     ownerPgs.find((c) => c.id === selectedPgId) || ownerPgs[0];
 
+  const [waWelcomeAckIds, setWaWelcomeAckIds] = React.useState<string[]>([]);
+  React.useEffect(() => {
+    if (!matchedPg?.id) return;
+    try {
+      if (localStorage.getItem(`qwinbot_wa_welcome_ack_${matchedPg.id}`)) {
+        setWaWelcomeAckIds((prev) =>
+          prev.includes(matchedPg.id) ? prev : [...prev, matchedPg.id]
+        );
+      }
+    } catch {
+      // ignore
+    }
+  }, [matchedPg?.id]);
+
+  const showWaWelcomeDeliveredBanner = Boolean(
+    matchedPg?.welcomeWaDelivered &&
+      matchedPg?.welcomeWaDeliveredAt &&
+      !waWelcomeAckIds.includes(matchedPg.id)
+  );
+
   const primaryPgId = pgClients[0]?.id;
   const belongsToActivePg = React.useCallback(
     (itemPgId?: string) => {
@@ -1251,6 +1271,34 @@ export function DashboardShell() {
 
           {/* Floating Rounded Main Board */}
           <main className="fy-scroll min-w-0 flex-1 rounded-[22px] bg-muted px-3 pb-24 pt-5 sm:rounded-[26px] sm:px-6 lg:min-h-0 lg:overflow-y-auto lg:pb-6">
+            {showWaWelcomeDeliveredBanner && matchedPg && (
+              <div className="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-emerald-500/30 bg-emerald-500/12 px-4 py-3 text-xs font-medium text-[var(--fy-text)]">
+                <span>
+                  Your welcome message &amp; 4-digit login code have been delivered on WhatsApp!
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    try {
+                      localStorage.setItem(
+                        `qwinbot_wa_welcome_ack_${matchedPg.id}`,
+                        "1"
+                      );
+                    } catch {
+                      // ignore
+                    }
+                    setWaWelcomeAckIds((prev) =>
+                      prev.includes(matchedPg.id)
+                        ? prev
+                        : [...prev, matchedPg.id]
+                    );
+                  }}
+                  className="shrink-0 cursor-pointer font-semibold text-[#047857] underline"
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
             <AnimatePresence mode="wait">
               <motion.div
                 key={ownerTab}
